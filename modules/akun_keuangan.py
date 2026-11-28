@@ -69,4 +69,4 @@ def tambah_akun_keuangan(user_id):
     data_akun.append(akun_baru)
     simpan_json(FILE_AKUN_KEUANGAN, data_akun)
 
-    print(f"Akun keuangan '{nama_akun}' berhasil ditambahkan dengan ID: {account_id}.")
+    print(f"Akun keuangan '{nama_akun}' berhasil ditambahkan dengan ID: {id_akun}.")
