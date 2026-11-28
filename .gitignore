@@ -1,3 +1,3 @@
-data/akun_user.json
+data/*.json
 .vscode/
 __pycache__/

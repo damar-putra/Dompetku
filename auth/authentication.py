@@ -3,8 +3,10 @@ import secrets
 import uuid
 import re
 import getpass
+import datetime
 from utils.storage import baca_json, simpan_json
 from config.settings import FILE_AKUN_USER
+
 
 def hash_password(password):
     salt = secrets.token_hex(16)
@@ -15,6 +17,23 @@ def verifikasi_password(password_input, salt, hash_tersimpan):
     hash_objek = hashlib.pbkdf2_hmac('sha256', password_input.encode('utf-8'), bytes.fromhex(salt), 100000)
     return hash_objek.hex() == hash_tersimpan
 
+def cari_username():
+    username = input("Masukkan username: ").strip().lower().replace(" ", "")
+    if not username:
+        print(">> Error: Username tidak boleh kosong!")
+        return None
+    if not re.match(r'^[a-z0-9_]+$', username):
+        print(">> Error: Username hanya boleh mengandung huruf, angka, dan underscore.")
+        return None
+
+    data_akun_user = baca_json(FILE_AKUN_USER)
+    for user in data_akun_user:
+        if user["username"] == username:
+            print(">> Error: Username sudah digunakan!")
+            return None
+
+    return username
+
 def registrasi_user():
     print("=== Registrasi User Baru ===")
     nama = input("Masukkan nama lengkap: ").strip()
@@ -22,16 +41,10 @@ def registrasi_user():
         print(">> Error: Nama tidak boleh kosong.")
         return False
 
-    username = input("Masukkan username: ").strip().lower().replace(" ", "")
-    if not re.match(r'^[a-z0-9_]+$', username):
-        print(">> Error: Username hanya boleh mengandung huruf, angka, dan underscore.")
-        return False
+    username_valid = cari_username()
 
-    data_akun_user = baca_json(FILE_AKUN_USER)
-    for user in data_akun_user:
-        if user["username"] == username:
-            print(">> Error: Username sudah digunakan.")
-            return False
+    if username_valid is None:
+        return False
 
     password = getpass.getpass("Masukkan password: ")
     konfirmasi_password = getpass.getpass("Konfirmasi password: ")
@@ -44,14 +57,18 @@ def registrasi_user():
 
     user_id = "U-" + str(uuid.uuid4())[:8]
     salt, hash_password_tersimpan = hash_password(password)
+    saat_ini = datetime.datetime.now()
 
     user_baru = {
         "user_id": user_id,
         "nama": nama,
-        "username": username,
+        "username": username_valid,
         "salt": salt,
-        "password": hash_password_tersimpan
+        "password": hash_password_tersimpan,
+        "tanggal_pendaftaran": saat_ini
     }
+
+    data_akun_user = baca_json(FILE_AKUN_USER)
     data_akun_user.append(user_baru)
     simpan_json(FILE_AKUN_USER, data_akun_user)
 
