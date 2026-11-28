@@ -44,11 +44,11 @@ def akun_id():
 
 def akun_dompetku():
     data_akun = baca_json(FILE_AKUN_KEUANGAN)
-    user_id = user_id()
-    akun_id = akun_id()
+    id_user = user_id()
+    id_akun = akun_id()
     akun_dompetku = {
-        "akun_id": akun_id,
-        "user_id": user_id,
+        "akun_id": id_akun,
+        "user_id": id_user,
         "nama_akun": "Dompet Utama",
         "jenis_akun": "DOMPETKU",
         "saldo_awal": 0,
@@ -79,12 +79,12 @@ def registrasi_user():
         print(">> Error: Password harus memiliki minimal 6 karakter.")
         return False
 
-    user_id = user_id()
+    id_user = user_id()
     salt, hash_password_tersimpan = hash_password(password)
     saat_ini = datetime.datetime.now()
 
     user_baru = {
-        "user_id": user_id,
+        "user_id": id_user,
         "nama": nama,
         "username": username_valid,
         "salt": salt,

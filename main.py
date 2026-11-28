@@ -33,7 +33,7 @@ def menu_dashboard(user):
             print("\n[INFO] Anda telah logout.")
             break
         else:
-            ("\n>> Pilihan tidak valid!")
+            print("\n>> Pilihan tidak valid!")
             continue
 
 def main():

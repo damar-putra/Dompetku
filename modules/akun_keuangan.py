@@ -27,17 +27,17 @@ def tambah_akun_keuangan(user_id):
         print(">> Error: Nama akun tidak boleh kosong.")
         return
 
-    print("Tipe Akun: 1. Tunai | 2. Bank | 3. E-Wallet | 4. Lainnya")
-    tipe_input = input("Pilih Tipe: ").strip()
+    print("Jenis Akun: 1. Tunai | 2. Bank | 3. E-Wallet | 4. Lainnya")
+    tipe_input = input("Pilih Jenis akun: ").strip()
 
     if tipe_input == "1":
-        tipe = "Tunai"
+        jenis_akun = "Tunai"
     elif tipe_input == "2":
-        tipe = "Bank"
+        jenis_akun = "Bank"
     elif tipe_input == "3":
-        tipe = "E-Wallet"
+        jenis_akun = "E-Wallet"
     elif tipe_input == "4":
-        tipe = input("Tipe Akun: ")
+        jenis_akun = input("Tipe Akun: ")
     else:
         print(">> Error: Pilihan tidak valid")
         return
@@ -53,15 +53,16 @@ def tambah_akun_keuangan(user_id):
             print(">> Error: Harap masukkan angka yang valid.")
 
     # Membuat ID unik untuk akun keuangan baru
-    account_id = "ACC-" + str(uuid.uuid4())[:8]
+    id_akun = "ACC-" + str(uuid.uuid4())[:8]
+    id_user = "U-" + str(uuid.uuid4())[:8]
 
     akun_baru = {
-        "account_id": account_id,
-        "user_id": user_id,
+        "akun_id": id_akun,
+        "user_id": id_user,
         "nama_akun": nama_akun,
-        "tipe": tipe,
-        "saldo_awal": saldo_awal,
-        "status": "Aktif"
+        "jenis_akun": jenis_akun,
+        "saldo_awal": 0,
+        "status": "AKTIF"
     }
 
     data_akun = baca_json(FILE_AKUN_KEUANGAN)
