@@ -5,7 +5,7 @@ import re
 import getpass
 import datetime
 from utils.storage import baca_json, simpan_json
-from config.settings import FILE_AKUN_USER
+from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN
 
 
 def hash_password(password):
@@ -34,6 +34,30 @@ def cari_username():
 
     return username
 
+def user_id():
+    user_id = "U-" + str(uuid.uuid4())[:8]
+    return user_id
+
+def akun_id():
+    akun_id = "ACC-" + str(uuid.uuid4())[:8]
+    return akun_id
+
+def akun_dompetku():
+    data_akun = baca_json(FILE_AKUN_KEUANGAN)
+    user_id = user_id()
+    akun_id = akun_id()
+    akun_dompetku = {
+        "akun_id": akun_id,
+        "user_id": user_id,
+        "nama_akun": "Dompet Utama",
+        "jenis_akun": "DOMPETKU",
+        "saldo_awal": 0,
+        "status": "AKTIF"
+    }
+    data_akun.append(akun_dompetku)
+    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+
+
 def registrasi_user():
     print("=== Registrasi User Baru ===")
     nama = input("Masukkan nama lengkap: ").strip()
@@ -55,7 +79,7 @@ def registrasi_user():
         print(">> Error: Password harus memiliki minimal 6 karakter.")
         return False
 
-    user_id = "U-" + str(uuid.uuid4())[:8]
+    user_id = user_id()
     salt, hash_password_tersimpan = hash_password(password)
     saat_ini = datetime.datetime.now()
 
@@ -71,6 +95,11 @@ def registrasi_user():
     data_akun_user = baca_json(FILE_AKUN_USER)
     data_akun_user.append(user_baru)
     simpan_json(FILE_AKUN_USER, data_akun_user)
+
+    akun = akun_dompetku()
+
+    if akun is None:
+        return False
 
     print(f"\n[INFO] Registrasi berhasil! User ID Anda adalah {user_id}. Silakan login.")
     return True
