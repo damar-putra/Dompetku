@@ -53,12 +53,11 @@ def tambah_akun_keuangan(user_id):
             print(">> Error: Harap masukkan angka yang valid.")
 
     # Membuat ID unik untuk akun keuangan baru
-    id_akun = "ACC-" + str(uuid.uuid4())[:8]
-    id_user = "U-" + str(uuid.uuid4())[:8]
+    akun_id = "ACC-" + str(uuid.uuid4())[:8]
 
     akun_baru = {
-        "akun_id": id_akun,
-        "user_id": id_user,
+        "akun_id": akun_id,
+        "user_id": user_id,
         "nama_akun": nama_akun,
         "jenis_akun": jenis_akun,
         "saldo_awal": 0,
@@ -70,3 +69,65 @@ def tambah_akun_keuangan(user_id):
     simpan_json(FILE_AKUN_KEUANGAN, data_akun)
 
     print(f"Akun keuangan '{nama_akun}' berhasil ditambahkan dengan ID: {id_akun}.")
+
+def cari_akun():
+    data_akun = baca_json(FILE_AKUN_KEUANGAN)
+    for akun in data_akun:
+        if akun["akun_id"] == akun_id and akun["user_id"] == user_id:
+            return akun
+        return None
+
+def edit_akun_keuangan(user_id):
+    print("\n=== Edit Akun Keuangan ===")
+    akun_id = input("Masukkan ID Akun yang ingin di edit.").strip()
+
+    akun = cari_akun(user_id, akun_id)
+
+    if not akun:
+        print(">> Error: Akun tidak ditemukan atau bukan milik anda.")
+        return
+
+    if akun["jenis_akun"] == "DOMPETKU":
+        print(">> Error: Akun Dompet Utama tidak boleh diubah!")
+        return
+
+    nama_baru = input(f"Masukkan Nama Akun Baru (sebelumnya '{akun['nama_akun']}'): ").strip()
+    if not nama_baru:
+        print(">> Error: Nama akun tidak boleh kosong.")
+        return
+
+    data_akun = baca_json(FILE_AKUN_KEUANGAN)
+    for a in data_akun:
+        if a["akun_id"] == akun_id:
+            a["nama_akun"] = nama_baru
+            break
+
+    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+    print(f"\n[INFO] Nama akun berhasi diubah menjadi '{nama_baru}'.")
+
+def nonaktifkan_akun(user_id):
+    print("\n=== Nonaktikan Akun ===")
+    akun_id = input("Masukkan ID Akun yang ingin dinonaktifkan.").strip()
+
+    akun = cari_akun(user_id, akun_id)
+
+    if not akun:
+        print(">> Error: Akun tidak ditemukan.")
+        return
+
+    if akun["jenis_akun"] == "DOMPETKU":
+        print(">> Error: Akun Dompet Utama tidak boleh dnonaktifkan.")
+        return
+
+    if akun["status"] == "NONAKTIF":
+        print(">> Error: Akun ini sudah nonaktif.")
+        return
+
+    data_akun = baca_json(FILE_AKUN_KEUANGAN)
+    for a in data_akun:
+        if a["akun_id"] == akun_id:
+            a["status"] = "NONAKTIF"
+            break
+
+    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+    print(f"\n[INFO] Akun '{akun['nama_akun']}' berhasi dinonaktifkan.")
