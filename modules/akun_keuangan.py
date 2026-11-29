@@ -68,20 +68,20 @@ def tambah_akun_keuangan(user_id):
     data_akun.append(akun_baru)
     simpan_json(FILE_AKUN_KEUANGAN, data_akun)
 
-    print(f"Akun keuangan '{nama_akun}' berhasil ditambahkan dengan ID: {id_akun}.")
+    print(f"Akun keuangan '{nama_akun}' berhasil ditambahkan dengan ID: {akun_id}.")
 
-def cari_akun():
+def cari_akun(akun_id, user_id):
     data_akun = baca_json(FILE_AKUN_KEUANGAN)
     for akun in data_akun:
         if akun["akun_id"] == akun_id and akun["user_id"] == user_id:
             return akun
-        return None
+    return None
 
 def edit_akun_keuangan(user_id):
     print("\n=== Edit Akun Keuangan ===")
     akun_id = input("Masukkan ID Akun yang ingin di edit.").strip()
 
-    akun = cari_akun(user_id, akun_id)
+    akun = cari_akun(akun_id, user_id)
 
     if not akun:
         print(">> Error: Akun tidak ditemukan atau bukan milik anda.")
@@ -103,7 +103,7 @@ def edit_akun_keuangan(user_id):
             break
 
     simpan_json(FILE_AKUN_KEUANGAN, data_akun)
-    print(f"\n[INFO] Nama akun berhasi diubah menjadi '{nama_baru}'.")
+    print(f"\n[INFO] Nama akun berhasil diubah menjadi '{nama_baru}'.")
 
 def nonaktifkan_akun(user_id):
     print("\n=== Nonaktikan Akun ===")

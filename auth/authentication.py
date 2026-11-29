@@ -13,9 +13,11 @@ def hash_password(password):
     hash_objek = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), 100000)
     return salt, hash_objek.hex()
 
+
 def verifikasi_password(password_input, salt, hash_tersimpan):
     hash_objek = hashlib.pbkdf2_hmac('sha256', password_input.encode('utf-8'), bytes.fromhex(salt), 100000)
     return hash_objek.hex() == hash_tersimpan
+
 
 def cari_username():
     username = input("Masukkan username: ").strip().lower().replace(" ", "")
@@ -34,17 +36,37 @@ def cari_username():
 
     return username
 
+
 def user_id():
     user_id = "U-" + str(uuid.uuid4())[:8]
     return user_id
+
 
 def akun_id():
     akun_id = "ACC-" + str(uuid.uuid4())[:8]
     return akun_id
 
-def akun_dompetku():
-    data_akun = baca_json(FILE_AKUN_KEUANGAN)
+
+def user_baru(nama, username_valid, salt, hash_password_tersimpan, saat_ini):
     id_user = user_id()
+    user_baru = {
+        "user_id": id_user,
+        "nama": nama,
+        "username": username_valid,
+        "salt": salt,
+        "password": hash_password_tersimpan,
+        "tanggal_pendaftaran": saat_ini
+        }
+    
+    data_akun_user = baca_json(FILE_AKUN_USER)
+    data_akun_user.append(user_baru)
+    simpan_json(FILE_AKUN_USER, data_akun_user)
+
+    return id_user
+
+
+def akun_dompetku(id_user):
+    data_akun = baca_json(FILE_AKUN_KEUANGAN)
     id_akun = akun_id()
     akun_dompetku = {
         "akun_id": id_akun,
@@ -79,30 +101,16 @@ def registrasi_user():
         print(">> Error: Password harus memiliki minimal 6 karakter.")
         return False
 
-    id_user = user_id()
     salt, hash_password_tersimpan = hash_password(password)
-    saat_ini = datetime.datetime.now()
+    saat_ini = datetime.datetime.now().isoformat()
 
-    user_baru = {
-        "user_id": id_user,
-        "nama": nama,
-        "username": username_valid,
-        "salt": salt,
-        "password": hash_password_tersimpan,
-        "tanggal_pendaftaran": saat_ini
-    }
+    id_user_baru = user_baru(nama, username_valid,salt, hash_password_tersimpan, saat_ini)
 
-    data_akun_user = baca_json(FILE_AKUN_USER)
-    data_akun_user.append(user_baru)
-    simpan_json(FILE_AKUN_USER, data_akun_user)
+    akun_dompetku(id_user_baru)
 
-    akun = akun_dompetku()
-
-    if akun is None:
-        return False
-
-    print(f"\n[INFO] Registrasi berhasil! User ID Anda adalah {user_id}. Silakan login.")
+    print(f"\n[INFO] Registrasi berhasil! User ID Anda adalah {id_user_baru}. Silakan login.")
     return True
+
 
 def login_user():
     print("=== Login User ===")
