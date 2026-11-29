@@ -19,7 +19,9 @@ def menu_dashboard(user):
         print("1. Lihat Akun Keuangan")
         print("2. Tambah Akun Keuangan") #menyusul
         print("3. Manajemen transaksi")
-        print("4. Logout")
+        print("4. Nonaktifkan Akun")
+        print("5. Logout")
+        print("=" * 40)
 
         pilihan = input("Pilihan menu: ")
 
@@ -30,6 +32,8 @@ def menu_dashboard(user):
         elif pilihan == "3":
             print("\n[INFO] Fitur dalam pengembangan")
         elif pilihan == "4":
+            akun_keuangan.nonaktifkan_akun(user["user_id"])
+        elif pilihan == "5":
             print("\n[INFO] Anda telah logout.")
             break
         else:
@@ -48,6 +52,8 @@ def main():
             user_aktif = authentication.login_user()
             if user_aktif:
                 menu_dashboard(user_aktif)
+            else:
+                input("\nTekan Enter untuk mencoba lagi...")
 
         elif pilihan == "3":
             print("Terima kasih telah menggunakan Aplikasi DompetKu. Sampai jumpa!")
