@@ -7,3 +7,5 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 FILE_AKUN_USER = os.path.join(DATA_DIR, "akun_user.json")
 
 FILE_AKUN_KEUANGAN = os.path.join(DATA_DIR, "akun_keuangan.json")
+
+FILE_TRANSAKSI = os.path.join(DATA_DIR, "transaksi.json")
