@@ -31,5 +31,14 @@ def baca_json(file_path):
 
 def simpan_json(file_path, data):
     pastikan_folder_ada()
-    with open(file_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=4)
+    temp_file = file_path + ".tmp"
+    
+    try:
+        with open(temp_file, "w", encoding="utf-8") as file:
+            json.dump(data, file, indent=4, ensure_ascii=False)
+        os.replace(temp_file, file_path)
+    except Exception as e:
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
+        print(f"\n[ERROR] Terjadi kesalahan saat menyimpan file {file_path}: {e}")
+        raise e
