@@ -17,13 +17,13 @@ def pilih_akun(user_id, tipe_akun="sumber"):
         print(">> Silahkan tambah akun keuangan terlebih dahulu di menu Manajemen Akun.")
         return None
 
-    print(f"\n--- Pilih Akun {tipe_akun.cipitalize()} ---")
+    print(f"\n--- Pilih Akun {tipe_akun.capitalize()} ---")
     for i, akun in enumerate(akun_user, 1):
         print(f"{i}. {akun['nama_akun']} ({akun['jenis_akun']})")
 
     while True:
         try:
-            pilihan = int(input(f"Pilih nomr akun (1-{len(akun_user)}): "))
+            pilihan = int(input(f"Pilih nomor akun (1-{len(akun_user)}): "))
             if 1 <= pilihan <= len(akun_user):
                 return akun_user[pilihan - 1]["akun_id"]
             else:
@@ -38,7 +38,7 @@ def hitung_saldo_akun(user_id, akun_id):
 
     for akun in data_akun:
         if akun["akun_id"] == akun_id and akun["user_id"] == user_id:
-            saldo-awal = akun["saldo_awal"]
+            saldo_awal = akun["saldo_awal"]
             break
 
     saldo = saldo_awal
@@ -89,7 +89,7 @@ def tambah_pemasukan(user_id):
     data_transaksi.append(transaksi_baru)
     simpan_json(FILE_TRANSAKSI, data_transaksi)
 
-    print(f"\n[INFO] Penmasukan sebesar Rp{nominal:,} berhasil dicatat!".replace(",", "."))
+    print(f"\n[INFO] Pemasukan sebesar Rp{nominal:,} berhasil dicatat!".replace(",", "."))
 
 
 def tambah_pengeluaran(user_id):
