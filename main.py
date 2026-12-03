@@ -1,30 +1,51 @@
 from auth import authentication
 from modules import akun_keuangan, transaksi
 
+from utils.formatter import (
+    console,
+    tampilkan_header,
+    tampilkan_menu,
+    tampilkan_pesan
+)
+
 def menu_sebelum_login():
-    print("\n" + "=" *40)
-    print("=== Aplikasi DompetKu ===")
-    print("=" *40)
-    print("1. Registrasi User")
-    print("2. Login User")
-    print("3. Keluar")
-    print("=" *40)
+    """Menu yang muncul sebelum pengguna login."""
+
+    tampilkan_header(
+        "DOMPETKU",
+        "Selamat datang di Aplikasi DompetKu! Silakan pilih menu di bawah ini."
+    )
+
+    tampilkan_menu(
+        "MENU UTAMA",
+        [
+            ("1", "Registrasi User"),
+            ("2", "Login User"),
+            ("3", "Keluar")
+        ]
+    )
 
 def menu_dashboard(user):
-    """Menu yang muncul setelah user berhasl login"""
     while True:
-        print("\n" + "=" * 40)
-        print(f" Dashboard Dompetku - {user['nama']}")
-        print("=" * 40)
-        print("1. Lihat Akun Keuangan")
-        print("2. Tambah Akun Keuangan") 
-        print("3. Edit Nama Akun Keuangan")
-        print("4. Manajemen transaksi")
-        print("5. Nonaktifkan Akun")
-        print("6. Logout")
-        print("=" * 40)
+        tampilkan_header(
+            "DOMPETKU",
+            f"Dashboard Pengguna | Halo, {user['nama']}"
+        )
 
-        pilihan = input("Pilihan menu: ")
+        tampilkan_menu(
+            "DASHBOARD",
+            [
+                ("1", "Lihat Akun Keuangan"),
+                ("2", "Tambah Akun Keuangan"),
+                ("3", "Edit Nama Akun Keuangan"),
+                ("4", "Manajemen Transaksi"),
+                ("5", "Nonaktifkan Akun"),
+                ("6", "Logout")
+            ]
+        )
+
+
+        pilihan = console.input("\n[bold cyan]Pilihan menu[/bold cyan] [dim]>> [/dim]")
 
         if pilihan == "1":
             akun_keuangan.lihat_akun_keuangan(user["user_id"])
