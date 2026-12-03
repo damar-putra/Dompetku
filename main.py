@@ -1,5 +1,5 @@
 from auth import authentication
-from modules import akun_keuangan
+from modules import akun_keuangan, transaksi
 
 def menu_sebelum_login():
     print("\n" + "=" *40)
@@ -17,10 +17,11 @@ def menu_dashboard(user):
         print(f" Dashboard Dompetku - {user['nama']}")
         print("=" * 40)
         print("1. Lihat Akun Keuangan")
-        print("2. Tambah Akun Keuangan") #menyusul
-        print("3. Manajemen transaksi")
-        print("4. Nonaktifkan Akun")
-        print("5. Logout")
+        print("2. Tambah Akun Keuangan") 
+        print("3. Edit Nama Akun Keuangan")
+        print("4. Manajemen transaksi")
+        print("5. Nonaktifkan Akun")
+        print("6. Logout")
         print("=" * 40)
 
         pilihan = input("Pilihan menu: ")
@@ -30,10 +31,22 @@ def menu_dashboard(user):
         elif pilihan == "2":
             akun_keuangan.tambah_akun_keuangan(user["user_id"])
         elif pilihan == "3":
-            print("\n[INFO] Fitur dalam pengembangan")
+            akun_keuangan.edit_nama_akun(user["user_id"])
         elif pilihan == "4":
-            akun_keuangan.nonaktifkan_akun(user["user_id"])
+            print("\n --- Menu Transaksi ---")
+            print("1. Tambah Pemasukan")
+            print("2. Tambah Pengeluaran")
+            sub_pilihan = input("Pilih menu transaksi: ")
+            if sub_pilihan == "1":
+                transaksi.tambah_pemasukan(user["user_id"])
+            elif sub_pilihan == "2":
+                transaksi.tambah_pengeluaran(user["user_id"])
+            else:
+                print("\n>> Pilihan tidak valid!")
+                continue
         elif pilihan == "5":
+            akun_keuangan.nonaktifkan_akun(user["user_id"])
+        elif pilihan == "6":
             print("\n[INFO] Anda telah logout.")
             break
         else:
