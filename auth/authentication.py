@@ -2,9 +2,15 @@ import hashlib
 import secrets
 import uuid
 import re
-import getpass
 import datetime
 from utils.storage import baca_json, simpan_json
+from utils.formatter import (
+    ambil_input,
+    ambil_password,
+    tampilkan_detail,
+    tampilkan_judul,
+    tampilkan_pesan,
+)
 from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN
 
 
@@ -20,18 +26,18 @@ def verifikasi_password(password_input, salt, hash_tersimpan):
 
 
 def cari_username():
-    username = input("Masukkan username: ").strip().lower().replace(" ", "")
+    username = ambil_input("Username (huruf kecil, angka, underscore): ").strip().lower().replace(" ", "")
     if not username:
-        print(">> Error: Username tidak boleh kosong!")
+        tampilkan_pesan("Username tidak boleh kosong!", "error")
         return None
     if not re.match(r'^[a-z0-9_]+$', username):
-        print(">> Error: Username hanya boleh mengandung huruf, angka, dan underscore.")
+        tampilkan_pesan("Username hanya boleh mengandung huruf, angka, dan underscore.", "error")
         return None
 
     data_akun_user = baca_json(FILE_AKUN_USER)
     for user in data_akun_user:
         if user["username"] == username:
-            print(">> Error: Username sudah digunakan!")
+            tampilkan_pesan("Username sudah digunakan!", "error")
             return None
 
     return username
@@ -57,7 +63,7 @@ def user_baru(nama, username_valid, salt, hash_password_tersimpan, saat_ini):
         "password": hash_password_tersimpan,
         "tanggal_pendaftaran": saat_ini
         }
-    
+
     data_akun_user = baca_json(FILE_AKUN_USER)
     data_akun_user.append(user_baru)
     simpan_json(FILE_AKUN_USER, data_akun_user)
@@ -81,10 +87,10 @@ def akun_dompetku(id_user):
 
 
 def registrasi_user():
-    print("=== Registrasi User Baru ===")
-    nama = input("Masukkan nama lengkap: ").strip()
+    tampilkan_judul("Registrasi User Baru")
+    nama = ambil_input("Nama lengkap: ").strip()
     if not nama:
-        print(">> Error: Nama tidak boleh kosong.")
+        tampilkan_pesan("Nama tidak boleh kosong.", "error")
         return False
 
     username_valid = cari_username()
@@ -92,13 +98,13 @@ def registrasi_user():
     if username_valid is None:
         return False
 
-    password = getpass.getpass("Masukkan password: ")
-    konfirmasi_password = getpass.getpass("Konfirmasi password: ")
+    password = ambil_password("Password (minimal 6 karakter): ")
+    konfirmasi_password = ambil_password("Konfirmasi password: ")
     if password != konfirmasi_password:
-        print(">> Error: Password dan konfirmasi password tidak cocok.")
+        tampilkan_pesan("Password dan konfirmasi password tidak cocok.", "error")
         return False
     if len(password) < 6:
-        print(">> Error: Password harus memiliki minimal 6 karakter.")
+        tampilkan_pesan("Password harus memiliki minimal 6 karakter.", "error")
         return False
 
     salt, hash_password_tersimpan = hash_password(password)
@@ -108,24 +114,32 @@ def registrasi_user():
 
     akun_dompetku(id_user_baru)
 
-    print(f"\n[INFO] Registrasi berhasil! User ID Anda adalah {id_user_baru}. Silakan login.")
+    tampilkan_detail(
+        "Registrasi Berhasil",
+        [
+            ("Nama", nama),
+            ("Username", username_valid),
+            ("User ID", id_user_baru),
+        ],
+        warna="green"
+    )
+    tampilkan_pesan("Silakan pilih menu Masuk untuk login.", "info")
     return True
 
 
 def login_user():
-    print("=== Login User ===")
-    username = input("Masukkan username: ").strip().lower()
-    password = getpass.getpass("Masukkan password: ")
+    tampilkan_judul("Login")
+    username = ambil_input("Username: ").strip().lower()
+    password = ambil_password("Password: ")
 
     data_akun_user = baca_json(FILE_AKUN_USER)
     for user in data_akun_user:
         if user["username"] == username:
             if verifikasi_password(password, user["salt"], user["password"]):
-                print(f"\n[INFO] Login berhasil! Selamat datang, {user['nama']}.")
                 return user
             else:
-                print(">> Error: Password salah.")
+                tampilkan_pesan("Password salah.", "error")
                 return None
 
-    print(">> Error: Username tidak ditemukan.")
+    tampilkan_pesan("Username tidak ditemukan.", "error")
     return None
