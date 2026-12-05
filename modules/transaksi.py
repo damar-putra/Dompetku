@@ -4,11 +4,21 @@ import uuid
 import datetime
 from contextlib import contextmanager
 from utils.storage import baca_json, simpan_json
+from utils.formatter import (
+    ambil_input,
+    berwarna,
+    buat_tabel,
+    cetak,
+    format_rupiah,
+    tambah_baris,
+    tampilkan_detail,
+    tampilkan_judul,
+    tampilkan_pesan,
+)
 from config.settings import DATA_DIR, FILE_TRANSAKSI, FILE_AKUN_KEUANGAN
 
 # --- Kunci data antar-proses -------------------------------------------------
-# File penanda "data sedang dipakai". Mencegah dua proses DompetKu menulis
-# transaksi.json bersamaan (misalnya dua terminal) sehingga saldo bisa lolos dua kali.
+
 FILE_KUNCI = os.path.join(DATA_DIR, ".dompetku.lock")
 _kedalaman_kunci = 0
 
@@ -74,24 +84,17 @@ JENIS_TOPUP_MASUK = "TOPUP_MASUK"
 JENIS_TOPUP_KELUAR = "TOPUP_KELUAR"
 JENIS_TRANSFER_MASUK = "TRANSFER_MASUK"
 JENIS_TRANSFER_KELUAR = "TRANSFER_KELUAR"
-# Nama lama dari versi awal topup; tetap dihitung agar data lama tidak hilang.
 JENIS_TOPUP_LAMA = "TOPUP"
 
-# Jenis yang menambah dan mengurangi saldo. Top-up dan transfer dipisah dari
-# PEMASUKAN/PENGELUARAN supaya perpindahan dana tidak terhitung sebagai pendapatan/belanja.
+
 JENIS_MASUK = frozenset({JENIS_PEMASUKAN, JENIS_TOPUP_MASUK, JENIS_TOPUP_LAMA, JENIS_TRANSFER_MASUK})
 JENIS_KELUAR = frozenset({JENIS_PENGELUARAN, JENIS_TOPUP_KELUAR, JENIS_TRANSFER_KELUAR})
 
-# Field minimal agar sebuah baris data dianggap lengkap.
 KUNCI_AKUN = ("akun_id", "user_id", "nama_akun", "jenis_akun", "status")
 KUNCI_TRANSAKSI = ("transaksi_id", "user_id", "akun_id", "jenis", "nominal")
 
 
 # --- Fungsi bantu ------------------------------------------------------------
-
-def format_rupiah(angka):
-    return f"Rp{angka:,}".replace(",", ".")
-
 
 def buat_id_transaksi():
     return "TRX-" + str(uuid.uuid4())[:8]
@@ -137,12 +140,8 @@ def buat_mutasi(user_id, akun_id, jenis, kategori, nominal, keterangan, waktu=No
 
 
 def simpan_mutasi(daftar_mutasi):
-    """Menyimpan satu atau beberapa mutasi dalam SATU kali penulisan file.
+    """Menyimpan satu atau beberapa mutasi dalam SATU kali penulisan file."""
 
-    Seluruh isi transaksi.json ditulis ke file sementara lalu menggantikan file asli,
-    sehingga dua mutasi pasangan transfer akan tersimpan keduanya atau tidak sama sekali.
-    Melempar exception jika gagal (tidak ada perubahan yang tersimpan).
-    """
     with kunci_data():
         data = baca_json(FILE_TRANSAKSI)
         if not isinstance(data, list):
@@ -184,81 +183,105 @@ def _akun_aktif_milik(user_id):
 
 
 def pilih_akun(user_id, tipe_akun="sumber"):
+    """Tampilkan akun aktif lalu minta user memilih. Mengembalikan akun_id, atau None jika batal."""
     akun_user = _akun_aktif_milik(user_id)
 
     if not akun_user:
-        print("\n>> Error: Anda belum memiliki akun keuangan yang aktif.")
-        print(">> Silahkan tambah akun keuangan terlebih dahulu di menu Manajemen Akun.")
+        tampilkan_pesan("Anda belum memiliki akun keuangan yang aktif.", "error")
+        tampilkan_pesan("Silakan tambah akun keuangan terlebih dahulu di menu Akun Keuangan.", "info")
         return None
 
-    print(f"\n--- Pilih Akun {tipe_akun.capitalize()} ---")
+    tabel = buat_tabel(
+        f"PILIH AKUN {tipe_akun.upper()}",
+        ["No", "Nama Akun", "Jenis", "Saldo"],
+        rata_kanan=("Saldo",)
+    )
+    tabel.show_lines = False
     for i, akun in enumerate(akun_user, 1):
-        print(f"{i}. {akun['nama_akun']} ({akun['jenis_akun']})")
+        saldo = hitung_saldo_akun(user_id, akun["akun_id"])
+        tambah_baris(tabel, i, akun["nama_akun"], akun["jenis_akun"], format_rupiah(saldo))
+    cetak(tabel)
 
     while True:
-        try:
-            pilihan = int(input(f"Pilih nomor akun (1-{len(akun_user)}): "))
-            if 1 <= pilihan <= len(akun_user):
-                return akun_user[pilihan - 1]["akun_id"]
-            else:
-                print(">> Error: Nomor tidak valid.")
-        except ValueError:
-            print(">> Error: Harap masukkan angka.")
+        jawaban = ambil_input(f"Pilih nomor akun (1-{len(akun_user)}, Enter untuk batal): ").strip()
+        if jawaban == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return None
+        if jawaban.isdecimal() and 1 <= int(jawaban) <= len(akun_user):
+            return akun_user[int(jawaban) - 1]["akun_id"]
+        tampilkan_pesan("Nomor tidak valid.", "error")
 
 
 def _baca_nominal(prompt):
+    """Minta nominal > 0. Mengembalikan None jika user mengosongkan input (batal)."""
     while True:
+        teks = ambil_input(prompt).strip()
+        if teks == "":
+            return None
         try:
-            nominal = int(input(prompt).replace(".", "").replace(",", ""))
-            if nominal <= 0:
-                print(">> Error: Nominal harus lebih dari 0.")
-                continue
-            return nominal
+            nominal = int(teks.replace(".", "").replace(",", ""))
         except ValueError:
-            print(">> Error: Harap masukkan angka yang valid.")
+            tampilkan_pesan("Harap masukkan angka yang valid.", "error")
+            continue
+        if nominal <= 0:
+            tampilkan_pesan("Nominal harus lebih dari 0.", "error")
+            continue
+        return nominal
 
 
 # --- Pemasukan & pengeluaran --------------------------------------------------
 
 def tambah_pemasukan(user_id):
-    print("\n=== Tambah Pemasukan ===")
+    tampilkan_judul("Tambah Pemasukan")
     akun_id = pilih_akun(user_id, "tujuan")
     if not akun_id:
         return
 
-    nominal = _baca_nominal("\nMasukkan Nominal Pemasukan: Rp")
-    kategori = input("Masukkan Kategori (Misal: Uang saku, Gaji): ").strip()
-    keterangan = input("Masukkan Keterangan (Opsional): ").strip()
+    nominal = _baca_nominal("\nNominal pemasukan (Enter untuk batal): Rp")
+    if nominal is None:
+        tampilkan_pesan("Pemasukan dibatalkan.", "info")
+        return
+    kategori = ambil_input("Kategori (misal: Uang saku, Gaji): ").strip()
+    keterangan = ambil_input("Keterangan (opsional): ").strip()
 
     mutasi = buat_mutasi(user_id, akun_id, JENIS_PEMASUKAN, kategori, nominal, keterangan)
 
     try:
         simpan_mutasi([mutasi])
     except Exception as e:
-        print(f">> Error: Pemasukan gagal disimpan, tidak ada perubahan data. ({e})")
+        tampilkan_pesan(f"Pemasukan gagal disimpan, tidak ada perubahan data. ({e})", "error")
         return
 
-    print(f"\n[INFO] Pemasukan sebesar {format_rupiah(nominal)} berhasil dicatat!")
+    tampilkan_detail(
+        "Pemasukan Berhasil Dicatat",
+        [
+            ("Nominal", berwarna("+" + format_rupiah(nominal), "bold green")),
+            ("Kategori", kategori or "-"),
+            ("Saldo akun sekarang", format_rupiah(hitung_saldo_akun(user_id, akun_id))),
+        ],
+        warna="green"
+    )
 
 
 def tambah_pengeluaran(user_id):
-    print("\n=== Tambah Pengeluaran ===")
+    tampilkan_judul("Tambah Pengeluaran")
     akun_id = pilih_akun(user_id, "sumber")
     if not akun_id:
         return
 
     saldo_saat_ini = hitung_saldo_akun(user_id, akun_id)
-    print(f"(Saldo saat ini di akun tersebut: {format_rupiah(saldo_saat_ini)})")
+    tampilkan_pesan(f"Saldo saat ini di akun tersebut: {format_rupiah(saldo_saat_ini)}", "info")
 
-    while True:
-        nominal = _baca_nominal("\nMasukkan Nominal Pengeluaran: Rp")
-        if nominal > saldo_saat_ini:
-            print(f">> Error: Saldo tidak mencukupi! (Kurang {format_rupiah(nominal - saldo_saat_ini)})")
-            return
-        break
+    nominal = _baca_nominal("\nNominal pengeluaran (Enter untuk batal): Rp")
+    if nominal is None:
+        tampilkan_pesan("Pengeluaran dibatalkan.", "info")
+        return
+    if nominal > saldo_saat_ini:
+        tampilkan_pesan(f"Saldo tidak mencukupi! (Kurang {format_rupiah(nominal - saldo_saat_ini)})", "error")
+        return
 
-    kategori = input("Masukkan Kategori (Misal: Makanan, Transportasi): ").strip()
-    keterangan = input("Masukkan Keterangan (Opsional): ").strip()
+    kategori = ambil_input("Kategori (misal: Makanan, Transportasi): ").strip()
+    keterangan = ambil_input("Keterangan (opsional): ").strip()
 
     mutasi = buat_mutasi(user_id, akun_id, JENIS_PENGELUARAN, kategori, nominal, keterangan)
 
@@ -267,49 +290,96 @@ def tambah_pengeluaran(user_id):
         with kunci_data():
             saldo_terbaru = hitung_saldo_akun(user_id, akun_id)
             if nominal > saldo_terbaru:
-                print(f">> Error: Saldo berubah dan tidak lagi mencukupi ({format_rupiah(saldo_terbaru)}).")
+                tampilkan_pesan(f"Saldo berubah dan tidak lagi mencukupi ({format_rupiah(saldo_terbaru)}).", "error")
                 return
             simpan_mutasi([mutasi])
     except Exception as e:
-        print(f">> Error: Pengeluaran gagal disimpan, tidak ada perubahan data. ({e})")
+        tampilkan_pesan(f"Pengeluaran gagal disimpan, tidak ada perubahan data. ({e})", "error")
         return
 
-    print(f"\n[INFO] Pengeluaran sebesar {format_rupiah(nominal)} berhasil dicatat!")
+    tampilkan_detail(
+        "Pengeluaran Berhasil Dicatat",
+        [
+            ("Nominal", berwarna("-" + format_rupiah(nominal), "bold red")),
+            ("Kategori", kategori or "-"),
+            ("Saldo akun sekarang", format_rupiah(hitung_saldo_akun(user_id, akun_id))),
+        ],
+        warna="green"
+    )
 
 
 # --- Tampilan ----------------------------------------------------------------
 
+LABEL_JENIS = {
+    JENIS_PEMASUKAN: "Pemasukan",
+    JENIS_PENGELUARAN: "Pengeluaran",
+    JENIS_TOPUP_MASUK: "Top-up",
+    JENIS_TOPUP_LAMA: "Top-up",
+    JENIS_TOPUP_KELUAR: "Top-up Keluar",
+    JENIS_TRANSFER_MASUK: "Transfer Masuk",
+    JENIS_TRANSFER_KELUAR: "Transfer Keluar",
+}
+
+
 def lihat_saldo(user_id):
-    print("\n=== Saldo Akun Keuangan ===")
     akun_user = _akun_aktif_milik(user_id)
 
     if not akun_user:
-        print("[INFO] Belum ada akun keuangan yang aktif.")
+        tampilkan_pesan("Belum ada akun keuangan yang aktif.", "info")
         return
 
-    print(f"{'ID AKUN':<12} | {'NAMA AKUN':<20} | {'SALDO'}")
-    print("-" * 60)
+    tabel = buat_tabel(
+        "SALDO AKUN KEUANGAN",
+        ["ID Akun", "Nama Akun", "Saldo"],
+        rata_kanan=("Saldo",)
+    )
+    tabel.show_lines = False
+    total = 0
     for akun in akun_user:
         saldo = hitung_saldo_akun(user_id, akun["akun_id"])
-        print(f"{akun['akun_id']:<12} | {akun['nama_akun']:<20} | {format_rupiah(saldo)}")
+        total += saldo
+        tambah_baris(tabel, akun["akun_id"], akun["nama_akun"], format_rupiah(saldo))
+    tabel.caption = f"Total: {format_rupiah(total)}"
+    cetak(tabel)
 
 
 def lihat_transaksi(user_id):
-    print("\n=== Riwayat Transaksi ===")
     trx_user = [
         t for t in _muat_daftar(FILE_TRANSAKSI)
         if _transaksi_lengkap(t) and t["user_id"] == user_id
     ]
 
     if not trx_user:
-        print("[INFO] Belum ada transaksi.")
+        tampilkan_pesan("Belum ada transaksi.", "info")
         return
 
-    print(f"{'TANGGAL':<12} | {'JENIS':<15} | {'NOMINAL':<15} | {'KATEGORI':<20} | {'KETERANGAN'}")
-    print("-" * 95)
-    for t in trx_user:
-        tgl = str(t.get("tanggal", ""))[:10]
-        print(
-            f"{tgl:<12} | {t['jenis']:<15} | {format_rupiah(t['nominal']):<15} | "
-            f"{str(t.get('kategori', '')):<20} | {t.get('keterangan', '')}"
+    # akun_id -> nama akun, supaya tabel menampilkan nama, bukan kode ACC-xxxx
+    nama_akun = {
+        a["akun_id"]: a["nama_akun"]
+        for a in _muat_daftar(FILE_AKUN_KEUANGAN) if akun_lengkap(a)
+    }
+
+    tabel = buat_tabel(
+        "RIWAYAT TRANSAKSI",
+        ["Tanggal", "Akun", "Jenis", "Nominal", "Kategori", "Keterangan"],
+        rata_kanan=("Nominal",)
+    )
+    tabel.show_lines = False      # riwayat bisa panjang, garis antar baris dimatikan
+    tabel.columns[0].no_wrap = True  # Tanggal dan Jenis jangan dipotong
+    tabel.columns[2].no_wrap = True  # walau terminal sempit
+
+    # Terbaru di atas. Format tanggal ISO bisa diurutkan sebagai teks biasa.
+    for t in sorted(trx_user, key=lambda x: str(x.get("tanggal", "")), reverse=True):
+        masuk = t["jenis"] in JENIS_MASUK
+        warna = "green" if masuk else "red"
+        tanda = "+" if masuk else "-"
+        tambah_baris(
+            tabel,
+            str(t.get("tanggal", ""))[:10],
+            nama_akun.get(t["akun_id"], "-"),
+            LABEL_JENIS.get(t["jenis"], t["jenis"].replace("_", " ").title()),
+            berwarna(f"{tanda}{format_rupiah(t['nominal'])}", warna),
+            t.get("kategori") or "-",
+            t.get("keterangan") or "-"
         )
+    cetak(tabel)
