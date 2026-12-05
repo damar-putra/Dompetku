@@ -3,6 +3,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from rich import box
+from rich.markup import escape
 
 
 # Console utama Dompetku
@@ -80,7 +81,7 @@ def tampilkan_pesan(pesan, jenis="info"):
     )
 
 
-def buat_tabel(judul, kolom):
+def buat_tabel(judul, kolom, rata_kanan=()):
     """Membuat tabel Rich yang dapat digunakan modul lain."""
 
     tabel = Table(
@@ -92,6 +93,9 @@ def buat_tabel(judul, kolom):
     )
 
     for nama_kolom in kolom:
-        tabel.add_column(nama_kolom)
+        tabel.add_column(
+            nama_kolom,
+            justify="right" if nama_kolom in rata_kanan else "left"
+        )
 
     return tabel
