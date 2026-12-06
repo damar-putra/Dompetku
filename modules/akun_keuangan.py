@@ -17,7 +17,7 @@ def lihat_akun_keuangan(user_id):
     print("-" * 60)
     for akun in akun_user:
         saldo_format = f"Rp {akun['saldo_awal']:,}".replace(",", ".")
-        print(f"{akun['account_id']:<12} | {akun['nama_akun']:<20} | {saldo_format:<15}")
+        print(f"{akun['akun_id']:<12} | {akun['nama_akun']:<20} | {saldo_format:<15}")
 
 def tambah_akun_keuangan(user_id):
     """Fungsi untuk menambahkan akun keuangan baru."""
@@ -60,7 +60,7 @@ def tambah_akun_keuangan(user_id):
         "user_id": user_id,
         "nama_akun": nama_akun,
         "jenis_akun": jenis_akun,
-        "saldo_awal": 0,
+        "saldo_awal": saldo_awal,
         "status": "AKTIF"
     }
 
