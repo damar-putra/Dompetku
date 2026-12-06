@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 import uuid
 import re
@@ -11,7 +12,12 @@ from utils.formatter import (
     tampilkan_judul,
     tampilkan_pesan,
 )
-from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN
+from config.settings import (
+    DURASI_BLOKIR_LOGIN,
+    FILE_AKUN_KEUANGAN,
+    FILE_AKUN_USER,
+    MAKS_PERCOBAAN_LOGIN,
+)
 
 
 def hash_password(password):
@@ -22,7 +28,7 @@ def hash_password(password):
 
 def verifikasi_password(password_input, salt, hash_tersimpan):
     hash_objek = hashlib.pbkdf2_hmac('sha256', password_input.encode('utf-8'), bytes.fromhex(salt), 100000)
-    return hash_objek.hex() == hash_tersimpan
+    return hmac.compare_digest(hash_objek.hex(), hash_tersimpan)
 
 
 def cari_username():
@@ -98,6 +104,7 @@ def registrasi_user():
     if username_valid is None:
         return False
 
+    tampilkan_pesan("Tips: tekan Tab saat mengetik password untuk melihat isinya.", "info")
     password = ambil_password("Password (minimal 6 karakter): ")
     konfirmasi_password = ambil_password("Konfirmasi password: ")
     if password != konfirmasi_password:
@@ -127,19 +134,72 @@ def registrasi_user():
     return True
 
 
+def _sisa_blokir(user):
+    """Detik tersisa sampai akun boleh login lagi (0 kalau tidak sedang dibekukan)."""
+    sampai = user.get("terkunci_sampai")
+    if not sampai:
+        return 0
+    try:
+        selisih = (datetime.datetime.fromisoformat(sampai) - datetime.datetime.now()).total_seconds()
+    except ValueError:
+        return 0
+    return max(0, int(selisih) + (1 if selisih % 1 else 0))
+
+
+def _perbarui_user(username, perubahan):
+    """Ubah field milik satu user di file (baca ulang dulu supaya tidak menimpa data terbaru)."""
+    data = baca_json(FILE_AKUN_USER)
+    for user in data:
+        if user["username"] == username:
+            for kunci, nilai in perubahan.items():
+                if nilai is None:
+                    user.pop(kunci, None)
+                else:
+                    user[kunci] = nilai
+            break
+    simpan_json(FILE_AKUN_USER, data)
+
+
 def login_user():
+    """Login dengan batas percobaan."""
+    
     tampilkan_judul("Login")
     username = ambil_input("Username: ").strip().lower()
-    password = ambil_password("Password: ")
 
-    data_akun_user = baca_json(FILE_AKUN_USER)
-    for user in data_akun_user:
-        if user["username"] == username:
-            if verifikasi_password(password, user["salt"], user["password"]):
-                return user
-            else:
-                tampilkan_pesan("Password salah.", "error")
-                return None
+    user = next((u for u in baca_json(FILE_AKUN_USER) if u["username"] == username), None)
 
-    tampilkan_pesan("Username tidak ditemukan.", "error")
-    return None
+    if user is not None:
+        sisa = _sisa_blokir(user)
+        if sisa > 0:
+            tampilkan_pesan(f"Akun dibekukan sementara. Coba lagi dalam {sisa} detik.", "error")
+            return None
+
+    tampilkan_pesan("Tips: tekan Tab saat mengetik password untuk melihat isinya.", "info")
+
+    # Username tidak ditemukan tetap minta password, supaya pesannya tidak membocorkan
+    # username mana yang terdaftar.
+    while True:
+        password = ambil_password("Password: ")
+
+        if user is not None and verifikasi_password(password, user["salt"], user["password"]):
+            if user.get("gagal_login") or user.get("terkunci_sampai"):
+                _perbarui_user(username, {"gagal_login": None, "terkunci_sampai": None})
+            return user
+
+        if user is None:
+            tampilkan_pesan("Username atau password salah.", "error")
+            return None
+
+        gagal = user.get("gagal_login", 0) + 1
+        if gagal >= MAKS_PERCOBAAN_LOGIN:
+            sampai = datetime.datetime.now() + datetime.timedelta(seconds=DURASI_BLOKIR_LOGIN)
+            _perbarui_user(username, {"gagal_login": None, "terkunci_sampai": sampai.isoformat()})
+            tampilkan_pesan(
+                f"Password salah {MAKS_PERCOBAAN_LOGIN} kali. Akun dibekukan selama {DURASI_BLOKIR_LOGIN} detik.",
+                "error"
+            )
+            return None
+
+        _perbarui_user(username, {"gagal_login": gagal, "terkunci_sampai": None})
+        user["gagal_login"] = gagal
+        tampilkan_pesan(f"Password salah. Sisa kesempatan: {MAKS_PERCOBAAN_LOGIN - gagal}.", "warning")
