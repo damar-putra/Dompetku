@@ -14,7 +14,7 @@ from utils.formatter import (
     tampilkan_menu,
     tampilkan_pesan,
 )
-from modules.transaksi import hitung_saldo_akun
+from modules.transaksi import hitung_saldo_akun, kunci_data
 
 
 def lihat_akun_keuangan(user_id):
@@ -29,16 +29,16 @@ def lihat_akun_keuangan(user_id):
 
     tabel = buat_tabel(
         "DAFTAR AKUN KEUANGAN",
-        ["ID Akun", "Nama Akun", "Jenis", "Saldo", "Status"],
+        ["No", "Nama Akun", "Jenis", "Saldo", "Status"],
         rata_kanan=("Saldo",)
     )
-    for akun in akun_user:
+    for nomor, akun in enumerate(akun_user, 1):
         # Saldo = saldo awal + semua transaksi, bukan sekadar saldo_awal.
         saldo = hitung_saldo_akun(user_id, akun["akun_id"])
         aktif = akun["status"] == "AKTIF"
         tambah_baris(
             tabel,
-            akun["akun_id"],
+            nomor,
             akun["nama_akun"],
             akun["jenis_akun"],
             format_rupiah(saldo),
@@ -86,14 +86,16 @@ def tambah_akun_keuangan(user_id):
         return
 
     while True:
-        try:
-            saldo_awal = int(ambil_input("Saldo awal: Rp").replace(".", "").replace(",", ""))
-            if saldo_awal < 0:
-                tampilkan_pesan("Saldo awal tidak boleh minus.", "error")
-                continue
+        teks = ambil_input("Saldo awal (Enter = Rp0): Rp").strip().lower()
+        if teks == "":
+            saldo_awal = 0
             break
-        except ValueError:
-            tampilkan_pesan("Harap masukkan angka yang valid.", "error")
+        teks = teks.replace("rp", "").replace(".", "").replace(",", "").replace(" ", "")
+        if not teks.isdecimal():
+            tampilkan_pesan("Harap masukkan angka yang valid (tanpa minus).", "error")
+            continue
+        saldo_awal = int(teks)
+        break
 
     # Membuat ID unik untuk akun keuangan baru
     akun_id = "ACC-" + str(uuid.uuid4())[:8]
@@ -107,9 +109,10 @@ def tambah_akun_keuangan(user_id):
         "status": "AKTIF"
     }
 
-    data_akun = baca_json(FILE_AKUN_KEUANGAN)
-    data_akun.append(akun_baru)
-    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+    with kunci_data():
+        data_akun = baca_json(FILE_AKUN_KEUANGAN)
+        data_akun.append(akun_baru)
+        simpan_json(FILE_AKUN_KEUANGAN, data_akun)
 
     tampilkan_detail(
         "Akun Berhasil Ditambahkan",
@@ -131,50 +134,56 @@ def cari_akun(akun_id, user_id):
     return None
 
 
+def pilih_akun_dari_daftar(user_id, judul_aksi):
+    """Tampilkan akun milik user bernomor, lalu minta nomornya. Mengembalikan dict akun, atau None jika batal."""
+    akun_user = [a for a in baca_json(FILE_AKUN_KEUANGAN) if a["user_id"] == user_id]
+    if not akun_user:
+        tampilkan_pesan("Belum ada akun keuangan yang terdaftar.", "info")
+        return None
+
+    lihat_akun_keuangan(user_id)
+    while True:
+        jawaban = ambil_input(f"\nNomor akun yang ingin {judul_aksi} (1-{len(akun_user)}, Enter untuk batal): ").strip()
+        if jawaban == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return None
+        if jawaban.isdecimal() and 1 <= int(jawaban) <= len(akun_user):
+            return akun_user[int(jawaban) - 1]
+        tampilkan_pesan("Nomor tidak valid.", "error")
+
+
 def edit_akun_keuangan(user_id):
-    tampilkan_judul("Edit Nama Akun Keuangan")
-    akun_id = ambil_input("ID akun yang ingin diedit (Enter untuk batal): ").strip()
-    if not akun_id:
-        tampilkan_pesan("Edit dibatalkan.", "info")
+    tampilkan_judul("Ubah Nama Akun")
+    akun = pilih_akun_dari_daftar(user_id, "diubah namanya")
+    if akun is None:
         return
-
-    akun = cari_akun(akun_id, user_id)
-
-    if not akun:
-        tampilkan_pesan("Akun tidak ditemukan atau bukan milik anda.", "error")
-        return
+    akun_id = akun["akun_id"]
 
     if akun["jenis_akun"] == "DOMPETKU":
         tampilkan_pesan("Akun Dompet Utama tidak boleh diubah!", "error")
         return
 
-    nama_baru = ambil_input(f"Nama akun baru (sebelumnya '{akun['nama_akun']}'): ").strip()
+    nama_baru = ambil_input(f"Nama akun baru (sebelumnya '{akun['nama_akun']}', Enter untuk batal): ").strip()
     if not nama_baru:
-        tampilkan_pesan("Nama akun tidak boleh kosong.", "error")
+        tampilkan_pesan("Dibatalkan.", "info")
         return
 
-    data_akun = baca_json(FILE_AKUN_KEUANGAN)
-    for a in data_akun:
-        if a["akun_id"] == akun_id:
-            a["nama_akun"] = nama_baru
-            break
-
-    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+    with kunci_data():
+        data_akun = baca_json(FILE_AKUN_KEUANGAN)
+        for a in data_akun:
+            if a["akun_id"] == akun_id:
+                a["nama_akun"] = nama_baru
+                break
+        simpan_json(FILE_AKUN_KEUANGAN, data_akun)
     tampilkan_pesan(f"Nama akun berhasil diubah menjadi '{nama_baru}'.", "success")
 
 
 def nonaktifkan_akun(user_id):
     tampilkan_judul("Nonaktifkan Akun")
-    akun_id = ambil_input("ID akun yang ingin dinonaktifkan (Enter untuk batal): ").strip()
-    if not akun_id:
-        tampilkan_pesan("Penonaktifan dibatalkan.", "info")
+    akun = pilih_akun_dari_daftar(user_id, "dinonaktifkan")
+    if akun is None:
         return
-
-    akun = cari_akun(akun_id, user_id)
-
-    if not akun:
-        tampilkan_pesan("Akun tidak ditemukan atau bukan milik anda.", "error")
-        return
+    akun_id = akun["akun_id"]
 
     if akun["jenis_akun"] == "DOMPETKU":
         tampilkan_pesan("Akun Dompet Utama tidak boleh dinonaktifkan.", "error")
@@ -197,11 +206,11 @@ def nonaktifkan_akun(user_id):
         tampilkan_pesan("Penonaktifan dibatalkan.", "info")
         return
 
-    data_akun = baca_json(FILE_AKUN_KEUANGAN)
-    for a in data_akun:
-        if a["akun_id"] == akun_id:
-            a["status"] = "NONAKTIF"
-            break
-
-    simpan_json(FILE_AKUN_KEUANGAN, data_akun)
+    with kunci_data():
+        data_akun = baca_json(FILE_AKUN_KEUANGAN)
+        for a in data_akun:
+            if a["akun_id"] == akun_id:
+                a["status"] = "NONAKTIF"
+                break
+        simpan_json(FILE_AKUN_KEUANGAN, data_akun)
     tampilkan_pesan(f"Akun '{akun['nama_akun']}' berhasil dinonaktifkan.", "success")
