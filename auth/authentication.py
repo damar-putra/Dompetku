@@ -12,6 +12,7 @@ from utils.formatter import (
     tampilkan_judul,
     tampilkan_pesan,
 )
+from modules.transaksi import kunci_data
 from config.settings import (
     DURASI_BLOKIR_LOGIN,
     FILE_AKUN_KEUANGAN,
@@ -117,9 +118,14 @@ def registrasi_user():
     salt, hash_password_tersimpan = hash_password(password)
     saat_ini = datetime.datetime.now().isoformat()
 
-    id_user_baru = user_baru(nama, username_valid,salt, hash_password_tersimpan, saat_ini)
-
-    akun_dompetku(id_user_baru)
+    # Cek ulang username di dalam kunci: dua orang yang mendaftar bersamaan tidak boleh
+    # sama-sama lolos dengan username yang sama.
+    with kunci_data():
+        if any(u["username"] == username_valid for u in baca_json(FILE_AKUN_USER)):
+            tampilkan_pesan("Username sudah digunakan!", "error")
+            return False
+        id_user_baru = user_baru(nama, username_valid, salt, hash_password_tersimpan, saat_ini)
+        akun_dompetku(id_user_baru)
 
     tampilkan_detail(
         "Registrasi Berhasil",
@@ -148,21 +154,21 @@ def _sisa_blokir(user):
 
 def _perbarui_user(username, perubahan):
     """Ubah field milik satu user di file (baca ulang dulu supaya tidak menimpa data terbaru)."""
-    data = baca_json(FILE_AKUN_USER)
-    for user in data:
-        if user["username"] == username:
-            for kunci, nilai in perubahan.items():
-                if nilai is None:
-                    user.pop(kunci, None)
-                else:
-                    user[kunci] = nilai
-            break
-    simpan_json(FILE_AKUN_USER, data)
+    with kunci_data():
+        data = baca_json(FILE_AKUN_USER)
+        for user in data:
+            if user["username"] == username:
+                for kunci, nilai in perubahan.items():
+                    if nilai is None:
+                        user.pop(kunci, None)
+                    else:
+                        user[kunci] = nilai
+                break
+        simpan_json(FILE_AKUN_USER, data)
 
 
 def login_user():
     """Login dengan batas percobaan."""
-    
     tampilkan_judul("Login")
     username = ambil_input("Username: ").strip().lower()
 
