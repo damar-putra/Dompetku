@@ -1,6 +1,19 @@
-from datetime import datetime
+"""Tagihan dan transaksi rutin milik tiap user.
+
+Struktur data/tagihan.json:
+    {"tagihan": [...], "transaksi_rutin": [...]}
+Setiap item punya "user_id" pemiliknya. ID bersifat unik di seluruh file
+(ID terbesar + 1), dan setiap pencarian SELALU memeriksa id DAN user_id.
+Item lama tanpa "user_id" tidak tampil untuk siapa pun, tetapi tetap tersimpan.
+
+Status "Terlambat" dan "Segera" tidak disimpan: dihitung dari tanggal jatuh tempo
+setiap kali ditampilkan, jadi selalu sesuai tanggal hari ini.
+"""
+from datetime import date, datetime
+
 from config.settings import FILE_TAGIHAN, FORMAT_TANGGAL, HARI_PENGINGAT_TAGIHAN
 from modules.transaksi import (
+    JENIS_PEMASUKAN,
     JENIS_PENGELUARAN,
     buat_mutasi,
     hitung_saldo_akun,
@@ -251,7 +264,12 @@ def tampilkan_tagihan(user_id):
 
 
 def bayar_tagihan(user_id):
-    """Bayar tagihan dari saldo salah satu akun."""
+    """Bayar tagihan dari saldo salah satu akun.
+
+    Saldo akun berkurang (dicatat sebagai pengeluaran kategori "Tagihan") dan
+    tagihan ditandai Lunas. Semuanya terjadi dalam satu kunci data; kalau satu
+    langkah gagal, user diberi tahu persis apa yang sudah / belum berubah.
+    """
     if not tampilkan_tagihan(user_id):
         return
 
@@ -420,7 +438,7 @@ def tampilkan_transaksi_rutin(user_id):
 
     tabel = buat_tabel(
         "DAFTAR TRANSAKSI RUTIN",
-        ["ID", "Nama", "Jenis", "Jumlah", "Periode"],
+        ["ID", "Nama", "Jenis", "Jumlah", "Periode", "Terakhir Dicatat"],
         rata_kanan=("Jumlah",)
     )
     tabel.show_lines = False
@@ -432,7 +450,8 @@ def tampilkan_transaksi_rutin(user_id):
             item["nama"],
             berwarna(item["jenis"], "green" if masuk else "red"),
             format_rupiah(item["jumlah"]),
-            item["periode"]
+            item["periode"],
+            berwarna("Siap dicatat", "yellow") if _siap_dicatat(item) else (item.get("terakhir_dicatat") or "-")
         )
     cetak(tabel)
     return daftar
@@ -464,3 +483,153 @@ def hapus_transaksi_rutin(user_id):
         simpan_data(data)
 
     tampilkan_pesan("Transaksi berhasil dihapus!", "success")
+
+
+# ---------------------------------------------------------------------------
+# Mencatat transaksi rutin ke saldo
+# ---------------------------------------------------------------------------
+
+KATEGORI_RUTIN = "Rutin"
+
+
+def _siap_dicatat(item, hari_ini=None):
+    """True kalau periode transaksi rutin ini sudah berganti sejak pencatatan terakhir (atau belum pernah dicatat)."""
+    hari_ini = hari_ini or date.today()
+    teks = item.get("terakhir_dicatat")
+    if not teks:
+        return True
+    try:
+        terakhir = datetime.strptime(teks, FORMAT_TANGGAL).date()
+    except ValueError:
+        return True
+    if terakhir > hari_ini:      # jam komputer mundur: jangan dicatat dulu
+        return False
+    periode = item.get("periode")
+    if periode == "Harian":
+        return hari_ini > terakhir
+    if periode == "Mingguan":
+        return (hari_ini - terakhir).days >= 7
+    if periode == "Bulanan":
+        return (hari_ini.year, hari_ini.month) > (terakhir.year, terakhir.month)
+    return False
+
+
+def hitung_rutin_siap(user_id):
+    """Jumlah transaksi rutin milik user yang sudah waktunya dicatat. Dipakai pengingat dashboard."""
+    return sum(1 for t in transaksi_milik(muat_data(), user_id) if _siap_dicatat(t))
+
+
+def catat_transaksi_rutin(user_id):
+    """Catat transaksi rutin yang sudah waktunya ke saldo satu akun.
+
+    Pemasukan dicatat lebih dulu, lalu pengeluaran. Pengeluaran yang melebihi saldo
+    dilewati (tetap berstatus siap dicatat), tidak membuat saldo minus.
+    """
+    tampilkan_judul("Catat Transaksi Rutin")
+
+    semua = transaksi_milik(muat_data(), user_id)
+    if not semua:
+        tampilkan_pesan("Belum ada transaksi rutin. Tambahkan dulu lewat Tambah Transaksi Rutin.", "info")
+        return
+    siap = [t for t in semua if _siap_dicatat(t)]
+    if not siap:
+        tampilkan_pesan("Belum ada transaksi rutin yang waktunya dicatat.", "info")
+        tampilkan_transaksi_rutin(user_id)
+        return
+
+    tabel = buat_tabel(
+        "SIAP DICATAT",
+        ["ID", "Nama", "Jenis", "Jumlah", "Periode"],
+        rata_kanan=("Jumlah",)
+    )
+    tabel.show_lines = False
+    for item in siap:
+        masuk = item["jenis"] == "Pemasukan"
+        tambah_baris(
+            tabel, item["id"], item["nama"],
+            berwarna(item["jenis"], "green" if masuk else "red"),
+            format_rupiah(item["jumlah"]), item["periode"]
+        )
+    cetak(tabel)
+
+    akun_id = pilih_akun(user_id, "pencatatan")
+    if not akun_id:
+        return
+
+    total_masuk = sum(t["jumlah"] for t in siap if t["jenis"] == "Pemasukan")
+    total_keluar = sum(t["jumlah"] for t in siap if t["jenis"] == "Pengeluaran")
+    tampilkan_detail(
+        "Konfirmasi",
+        [
+            ("Jumlah transaksi", len(siap)),
+            ("Total pemasukan", berwarna("+" + format_rupiah(total_masuk), "green")),
+            ("Total pengeluaran", berwarna("-" + format_rupiah(total_keluar), "red")),
+        ],
+        warna="yellow"
+    )
+    if not konfirmasi("Catat semuanya ke akun ini?"):
+        tampilkan_pesan("Dibatalkan.", "info")
+        return
+
+    dicatat, dilewati = [], []
+    try:
+        with kunci_data():
+            data = muat_data()
+            # Ambil ulang di dalam kunci: hanya yang masih siap dan masih milik user ini.
+            terpilih = [t for t in transaksi_milik(data, user_id)
+                        if t["id"] in {s["id"] for s in siap} and _siap_dicatat(t)]
+            terpilih.sort(key=lambda t: t["jenis"] != "Pemasukan")   # pemasukan lebih dulu
+
+            saldo = hitung_saldo_akun(user_id, akun_id)
+            mutasi_baru = []
+            for item in terpilih:
+                if item["jenis"] == "Pemasukan":
+                    saldo += item["jumlah"]
+                    jenis = JENIS_PEMASUKAN
+                else:
+                    if item["jumlah"] > saldo:
+                        dilewati.append(item)
+                        continue
+                    saldo -= item["jumlah"]
+                    jenis = JENIS_PENGELUARAN
+                mutasi_baru.append(buat_mutasi(
+                    user_id, akun_id, jenis, KATEGORI_RUTIN, item["jumlah"],
+                    f"Transaksi rutin: {item['nama']}"
+                ))
+                dicatat.append(item)
+
+            if mutasi_baru:
+                simpan_mutasi(mutasi_baru)
+                try:
+                    hari_ini = date.today().strftime(FORMAT_TANGGAL)
+                    for item in dicatat:
+                        item["terakhir_dicatat"] = hari_ini
+                    simpan_data(data)
+                except Exception as e:
+                    tampilkan_pesan(
+                        f"Saldo sudah diperbarui tetapi penanda 'terakhir dicatat' gagal disimpan: {e}. "
+                        "Jangan jalankan menu ini lagi sebelum memeriksa riwayat transaksi.",
+                        "warning"
+                    )
+                    return
+    except Exception as e:
+        tampilkan_pesan(f"Gagal mencatat, tidak ada perubahan data. ({e})", "error")
+        return
+
+    if dicatat:
+        tampilkan_detail(
+            "Transaksi Rutin Tercatat",
+            [
+                ("Dicatat", f"{len(dicatat)} transaksi"),
+                ("Saldo akun sekarang", format_rupiah(hitung_saldo_akun(user_id, akun_id))),
+            ],
+            warna="green"
+        )
+    if dilewati:
+        tampilkan_pesan(
+            "Dilewati karena saldo tidak cukup: " + ", ".join(t["nama"] for t in dilewati)
+            + ". Isi saldo lalu jalankan menu ini lagi.",
+            "warning"
+        )
+    if not dicatat and not dilewati:
+        tampilkan_pesan("Tidak ada yang dicatat (data berubah sejak ditampilkan).", "info")
