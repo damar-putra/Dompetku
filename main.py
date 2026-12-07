@@ -41,7 +41,12 @@ def buka(nama, deskripsi, fungsi):
 
 
 def jalankan(fungsi, tunggu=True):
-    """Menjalankan satu aksi di layar bersih, dengan aman."""
+    """Menjalankan satu aksi di layar bersih, dengan aman.
+
+    Kalau fungsi modul error (misalnya ada data yang tidak terduga), aplikasi
+    tidak mati. Pesan errornya ditampilkan, lalu user kembali ke menu.
+    Mengembalikan hasil fungsi (None kalau gagal/dibatalkan).
+    """
     bersihkan_layar()
     hasil = None
     try:
@@ -58,7 +63,6 @@ def jalankan(fungsi, tunggu=True):
 
 def loop_menu(judul, gambar_header, butir, label_nol, notifikasi=None):
     """Menampilkan menu berulang sampai user memilih 0."""
-
     while True:
         bersihkan_layar()
         gambar_header()
@@ -94,15 +98,6 @@ def loop_menu(judul, gambar_header, butir, label_nol, notifikasi=None):
 # ---------------------------------------------------------------------------
 
 def menu_akun(user_id):
-    def edit_akun():
-        # Tampilkan daftar dulu supaya user bisa melihat ID akun yang dimaksud.
-        akun_keuangan.lihat_akun_keuangan(user_id)
-        akun_keuangan.edit_akun_keuangan(user_id)
-
-    def nonaktifkan_akun():
-        akun_keuangan.lihat_akun_keuangan(user_id)
-        akun_keuangan.nonaktifkan_akun(user_id)
-
     loop_menu(
         "AKUN KEUANGAN",
         lambda: tampilkan_breadcrumb("DompetKu", "Akun Keuangan"),
@@ -111,8 +106,10 @@ def menu_akun(user_id):
                  lambda: akun_keuangan.lihat_akun_keuangan(user_id)),
             aksi("Tambah Akun", "Rekening bank, e-wallet, tunai, dll.",
                  lambda: akun_keuangan.tambah_akun_keuangan(user_id)),
-            aksi("Ubah Nama Akun", "Ganti nama akun yang sudah ada", edit_akun),
-            aksi("Nonaktifkan Akun", "Sembunyikan akun yang tidak dipakai", nonaktifkan_akun),
+            aksi("Ubah Nama Akun", "Ganti nama akun yang sudah ada",
+                 lambda: akun_keuangan.edit_akun_keuangan(user_id)),
+            aksi("Nonaktifkan Akun", "Sembunyikan akun yang tidak dipakai",
+                 lambda: akun_keuangan.nonaktifkan_akun(user_id)),
         ],
         "Kembali"
     )
@@ -187,6 +184,8 @@ def dashboard(user, notifikasi=None):
     def gambar_header():
         total, jumlah_akun = akun_keuangan.ringkasan_saldo(user_id)
         tampilkan_ringkasan(sapaan(), user["nama"], total, jumlah_akun)
+        if total == 0:
+            tampilkan_pesan("Saldo masih kosong. Isi dulu lewat Dompet & Transfer > Top-up Saldo.", "info")
         # Pengingat tagihan: muncul di bawah ringkasan selama ada yang terlambat / segera jatuh tempo.
         terlambat, segera = tagihan.hitung_tagihan_mendesak(user_id)
         if terlambat:
