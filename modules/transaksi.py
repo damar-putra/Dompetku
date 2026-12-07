@@ -15,7 +15,7 @@ from utils.formatter import (
     tampilkan_judul,
     tampilkan_pesan,
 )
-from config.settings import DATA_DIR, FILE_TRANSAKSI, FILE_AKUN_KEUANGAN
+from config.settings import BATAS_RIWAYAT, DATA_DIR, FILE_TRANSAKSI, FILE_AKUN_KEUANGAN
 
 # --- Kunci data antar-proses -------------------------------------------------
 
@@ -343,7 +343,8 @@ def lihat_saldo(user_id):
     cetak(tabel)
 
 
-def lihat_transaksi(user_id):
+def lihat_transaksi(user_id, batas=BATAS_RIWAYAT):
+    """Riwayat transaksi, terbaru di atas. `batas` = jumlah maksimum baris; None = tampilkan semuanya."""
     trx_user = [
         t for t in _muat_daftar(FILE_TRANSAKSI)
         if _transaksi_lengkap(t) and t["user_id"] == user_id
@@ -369,7 +370,13 @@ def lihat_transaksi(user_id):
     tabel.columns[2].no_wrap = True  # walau terminal sempit
 
     # Terbaru di atas. Format tanggal ISO bisa diurutkan sebagai teks biasa.
-    for t in sorted(trx_user, key=lambda x: str(x.get("tanggal", "")), reverse=True):
+    urut = sorted(trx_user, key=lambda x: str(x.get("tanggal", "")), reverse=True)
+    if batas is not None and len(urut) > batas:
+        tabel.caption = f"Menampilkan {batas} dari {len(urut)} transaksi terbaru. Pilih Riwayat Lengkap untuk semuanya."
+        tabel.caption_style = "dim"
+        urut = urut[:batas]
+
+    for t in urut:
         masuk = t["jenis"] in JENIS_MASUK
         warna = "green" if masuk else "red"
         tanda = "+" if masuk else "-"
