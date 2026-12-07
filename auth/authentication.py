@@ -168,7 +168,13 @@ def _perbarui_user(username, perubahan):
 
 
 def login_user():
-    """Login dengan batas percobaan."""
+    """Login dengan batas percobaan.
+
+    Salah password MAKS_PERCOBAAN_LOGIN kali berturut-turut -> akun dibekukan
+    DURASI_BLOKIR_LOGIN detik. Hitungan tersimpan di data user, jadi keluar-masuk
+    aplikasi tidak mereset kesempatan. Berhasil login -> hitungan di-reset.
+    Mengembalikan data user kalau berhasil, None kalau tidak.
+    """
     tampilkan_judul("Login")
     username = ambil_input("Username: ").strip().lower()
 
@@ -209,3 +215,78 @@ def login_user():
         _perbarui_user(username, {"gagal_login": gagal, "terkunci_sampai": None})
         user["gagal_login"] = gagal
         tampilkan_pesan(f"Password salah. Sisa kesempatan: {MAKS_PERCOBAAN_LOGIN - gagal}.", "warning")
+
+
+def _cari_user_by_id(id_user):
+    return next((u for u in baca_json(FILE_AKUN_USER) if u["user_id"] == id_user), None)
+
+
+def lihat_profil(id_user):
+    """Tampilkan data profil user yang sedang login."""
+    user = _cari_user_by_id(id_user)
+    if user is None:
+        tampilkan_pesan("Data user tidak ditemukan.", "error")
+        return
+
+    try:
+        terdaftar = datetime.datetime.fromisoformat(user["tanggal_pendaftaran"]).strftime("%d-%m-%Y")
+    except (KeyError, ValueError):
+        terdaftar = "-"
+    jumlah_akun = sum(1 for a in baca_json(FILE_AKUN_KEUANGAN) if a["user_id"] == id_user and a["status"] == "AKTIF")
+
+    tampilkan_detail(
+        "Profil",
+        [
+            ("Nama", user["nama"]),
+            ("Username", user["username"]),
+            ("User ID", user["user_id"]),
+            ("Terdaftar", terdaftar),
+            ("Akun aktif", jumlah_akun),
+        ]
+    )
+
+
+def ubah_password(id_user):
+    """Ganti password: verifikasi password lama (3 kesempatan), lalu password baru + konfirmasi."""
+    tampilkan_judul("Ubah Password")
+    user = _cari_user_by_id(id_user)
+    if user is None:
+        tampilkan_pesan("Data user tidak ditemukan.", "error")
+        return False
+
+    tampilkan_pesan("Tips: tekan Tab saat mengetik password untuk melihat isinya. Enter kosong untuk batal.", "info")
+
+    for percobaan in range(1, MAKS_PERCOBAAN_LOGIN + 1):
+        lama = ambil_password("Password lama: ")
+        if lama == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return False
+        if verifikasi_password(lama, user["salt"], user["password"]):
+            break
+        sisa = MAKS_PERCOBAAN_LOGIN - percobaan
+        if sisa:
+            tampilkan_pesan(f"Password lama salah. Sisa kesempatan: {sisa}.", "warning")
+    else:
+        tampilkan_pesan("Password lama salah terlalu sering. Password tidak diubah.", "error")
+        return False
+
+    baru = ambil_password("Password baru (minimal 6 karakter): ")
+    if baru == "":
+        tampilkan_pesan("Dibatalkan.", "info")
+        return False
+    if len(baru) < 6:
+        tampilkan_pesan("Password harus memiliki minimal 6 karakter.", "error")
+        return False
+    if baru == lama:
+        tampilkan_pesan("Password baru tidak boleh sama dengan password lama.", "error")
+        return False
+    if ambil_password("Konfirmasi password baru: ") != baru:
+        tampilkan_pesan("Password dan konfirmasi password tidak cocok.", "error")
+        return False
+
+    salt, hash_baru = hash_password(baru)
+    _perbarui_user(user["username"], {
+        "salt": salt, "password": hash_baru, "gagal_login": None, "terkunci_sampai": None,
+    })
+    tampilkan_pesan("Password berhasil diubah. Gunakan password baru saat login berikutnya.", "success")
+    return True
