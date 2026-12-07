@@ -15,11 +15,11 @@ def baca_json(file_path):
         with open(file_path, "r", encoding="utf-8") as file:
             return json.load(file)
     except json.JSONDecodeError:
-        waktu = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        waktu = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         nama_backup = f"{file_path}.corrupted_{waktu}"
 
         os.rename(file_path, nama_backup)
-        print(F"\n[WARNING] File {os.pathbasename(file_path)} rusak/korup!")
+        print(F"\n[WARNING] File {os.path.basename(file_path)} rusak/korup!")
         print(f"Data lama diamankan ke: {nama_backup}")
         print("File baru akan dibuat untuk menyimpan data.\n")
 
