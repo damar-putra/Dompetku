@@ -1,7 +1,17 @@
 import re
 import uuid
 from utils.storage import baca_json
-from utils.formatter import console, tampilkan_header, tampilkan_pesan, buat_tabel
+from utils.formatter import (
+    ambil_input,
+    buat_tabel,
+    cetak,
+    konfirmasi,
+    tambah_baris,
+    tampilkan_detail,
+    tampilkan_judul,
+    tampilkan_menu,
+    tampilkan_pesan,
+)
 from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN
 from modules.transaksi import (
     JENIS_TOPUP_MASUK,
@@ -95,7 +105,7 @@ def cari_user(kunci, nilai):
 def input_nominal(prompt, minimum=1, maksimum=None):
     """Meminta nominal bulat positif. Mengembalikan None jika user mengosongkan input (batal)."""
     while True:
-        teks = input(prompt).strip().lower()
+        teks = ambil_input(prompt).strip().lower()
         if teks == "":
             return None
 
@@ -115,21 +125,17 @@ def input_nominal(prompt, minimum=1, maksimum=None):
         return nominal
 
 
-def konfirmasi(pesan):
-    jawaban = input(f"{pesan} (y/n): ").strip().lower()
-    return jawaban in ("y", "ya")
-
-
 def pilih_dari_daftar(daftar_akun, judul):
     """Menampilkan daftar akun beserta saldonya. Mengembalikan dict akun, atau None jika batal."""
-    tabel = buat_tabel(judul, ["No", "Nama Akun", "Jenis", "Saldo"])
+    tabel = buat_tabel(judul, ["No", "Nama Akun", "Jenis", "Saldo"], rata_kanan=("Saldo",))
+    tabel.show_lines = False
     for i, akun in enumerate(daftar_akun, 1):
         saldo = hitung_saldo_akun(akun["user_id"], akun["akun_id"])
-        tabel.add_row(str(i), str(akun["nama_akun"]), str(akun["jenis_akun"]), format_rupiah(saldo))
-    console.print(tabel)
+        tambah_baris(tabel, i, akun["nama_akun"], akun["jenis_akun"], format_rupiah(saldo))
+    cetak(tabel)
 
     while True:
-        pilihan = input(f"Pilih nomor akun (1-{len(daftar_akun)}, Enter untuk batal): ").strip()
+        pilihan = ambil_input(f"\nPilih nomor akun (1-{len(daftar_akun)}, Enter untuk batal): ").strip()
         if pilihan == "":
             return None
         if pilihan.isdecimal() and 1 <= int(pilihan) <= len(daftar_akun):
@@ -142,10 +148,6 @@ def pilih_dari_daftar(daftar_akun, judul):
 # ---------------------------------------------------------------------------
 
 def validasi_akun(akun_id, pemilik_id, peran, wajib_dompetku=False):
-    """Memeriksa akun dari file terbaru: ada, lengkap, milik `pemilik_id`, aktif (dan Dompet Utama bila diminta).
-
-    Mengembalikan (akun, None) jika valid, atau (None, pesan_error).
-    """
     akun = cari_akun_by_id(akun_id)
     if akun is None:
         return None, f"Akun {peran} tidak ditemukan atau datanya tidak lengkap."
@@ -168,16 +170,8 @@ def eksekusi_transfer(
     jenis_keluar=JENIS_TRANSFER_KELUAR, jenis_masuk=JENIS_TRANSFER_MASUK,
     prefix_ref="TRF", tujuan_wajib_dompetku=False,
 ):
-    """Memindahkan dana dari akun sumber ke akun tujuan secara aman.
+    """Memindahkan dana dari akun sumber ke akun tujuan secara aman."""
 
-    Sebelum menyimpan (di dalam kunci data) fungsi ini memastikan:
-      - nominal bulat positif dan akun sumber != akun tujuan,
-      - akun sumber DAN akun tujuan ada, lengkap, aktif, dan milik pemilik yang benar,
-      - saldo akun sumber (dihitung ulang dari file) mencukupi.
-    Kedua mutasi disimpan dalam satu kali tulis; jika gagal, tidak ada yang tersimpan.
-
-    Mengembalikan referensi_id jika berhasil, atau None jika gagal (pesan error sudah ditampilkan).
-    """
     if not _nominal_valid(nominal):
         _error("Nominal tidak valid.")
         return None
@@ -258,7 +252,7 @@ def topup(user_id):
       berkurang (TOPUP_KELUAR) dan saldo Dompetku bertambah (TOPUP_MASUK).
     - Dari luar aplikasi (simulasi): hanya TOPUP_MASUK karena tidak ada akun sumber yang dilacak.
     """
-    tampilkan_header("TOP-UP DOMPETKU")
+    tampilkan_judul("Top-up Dompetku")
 
     dompet = cari_dompet_utama(user_id)
     if not dompet:
@@ -266,18 +260,21 @@ def topup(user_id):
         return
 
     saldo_awal = hitung_saldo_akun(user_id, dompet["akun_id"])
-    print(f"Akun tujuan    : {dompet['nama_akun']}")
-    print(f"Saldo saat ini : {format_rupiah(saldo_awal)}")
+    tampilkan_detail("Akun Tujuan", [
+        ("Akun", dompet["nama_akun"]),
+        ("Saldo saat ini", format_rupiah(saldo_awal)),
+    ])
 
     akun_sendiri = [a for a in ambil_akun_aktif(user_id) if a["jenis_akun"] != JENIS_DOMPETKU]
 
-    print("\nSumber dana top-up:")
+    pilihan_sumber = []
     if akun_sendiri:
-        print("1. Dari akun keuangan saya (saldo akun sumber akan berkurang)")
-    print("2. Dari luar aplikasi (simulasi, tidak ada akun yang dikurangi)")
+        pilihan_sumber.append(("1", "Dari akun saya", "Saldo akun sumber berkurang"))
+    pilihan_sumber.append(("2", "Dari luar aplikasi", "Simulasi, tidak ada akun yang dikurangi"))
+    tampilkan_menu("SUMBER DANA", pilihan_sumber)
 
     while True:
-        pilihan = input("Pilih sumber dana (Enter untuk batal): ").strip()
+        pilihan = ambil_input("\nPilih sumber dana (Enter untuk batal): ").strip()
         if pilihan == "":
             _info("Top-up dibatalkan.")
             return
@@ -311,12 +308,13 @@ def topup(user_id):
                 continue
             break
 
-        print("\n--- Konfirmasi Top-up ---")
-        print(f"Dari akun      : {sumber['nama_akun']}")
-        print(f"Ke akun        : {dompet['nama_akun']}")
-        print(f"Nominal        : {format_rupiah(nominal)}")
-        print(f"Saldo sumber   : {format_rupiah(saldo_sumber)} -> {format_rupiah(saldo_sumber - nominal)}")
-        print(f"Saldo Dompetku : {format_rupiah(saldo_awal)} -> {format_rupiah(saldo_awal + nominal)}")
+        tampilkan_detail("Konfirmasi Top-up", [
+            ("Dari akun", sumber["nama_akun"]),
+            ("Ke akun", dompet["nama_akun"]),
+            ("Nominal", format_rupiah(nominal)),
+            ("Saldo sumber", f"{format_rupiah(saldo_sumber)} → {format_rupiah(saldo_sumber - nominal)}"),
+            ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} → {format_rupiah(saldo_awal + nominal)}"),
+        ], warna="yellow")
         if not konfirmasi("Lanjutkan top-up?"):
             _info("Top-up dibatalkan.")
             return
@@ -332,20 +330,19 @@ def topup(user_id):
         if referensi_id is None:
             return
 
-        _sukses(
-            f"Top-up {format_rupiah(nominal)} berhasil! (Ref: {referensi_id})\n"
-            f"Saldo {sumber['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, sumber['akun_id']))}\n"
-            f"Saldo {dompet['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, dompet['akun_id']))}"
-        )
+        tampilkan_detail("Top-up Berhasil", [
+            ("Referensi", referensi_id),
+            ("Nominal", format_rupiah(nominal)),
+            (f"Saldo {sumber['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, sumber["akun_id"]))),
+            (f"Saldo {dompet['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, dompet["akun_id"]))),
+        ], warna="green")
         return
 
     # --- Top-up dari luar aplikasi (simulasi) ---
-    print("\nMetode Top-up:")
-    for kode, nama in METODE_TOPUP.items():
-        print(f"{kode}. {nama}")
+    tampilkan_menu("METODE TOP-UP", [(kode, nama) for kode, nama in METODE_TOPUP.items()])
 
     while True:
-        pilihan_metode = input("Pilih metode (Enter untuk batal): ").strip()
+        pilihan_metode = ambil_input("\nPilih metode (Enter untuk batal): ").strip()
         if pilihan_metode == "":
             _info("Top-up dibatalkan.")
             return
@@ -362,10 +359,11 @@ def topup(user_id):
         _info("Top-up dibatalkan.")
         return
 
-    print("\n--- Konfirmasi Top-up ---")
-    print(f"Metode         : {metode} (simulasi)")
-    print(f"Nominal        : {format_rupiah(nominal)}")
-    print(f"Saldo Dompetku : {format_rupiah(saldo_awal)} -> {format_rupiah(saldo_awal + nominal)}")
+    tampilkan_detail("Konfirmasi Top-up", [
+        ("Metode", f"{metode} (simulasi)"),
+        ("Nominal", format_rupiah(nominal)),
+        ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} → {format_rupiah(saldo_awal + nominal)}"),
+    ], warna="yellow")
     if not konfirmasi("Lanjutkan top-up?"):
         _info("Top-up dibatalkan.")
         return
@@ -374,10 +372,11 @@ def topup(user_id):
     if referensi_id is None:
         return
 
-    _sukses(
-        f"Top-up {format_rupiah(nominal)} berhasil! (Ref: {referensi_id})\n"
-        f"Saldo {dompet['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, dompet['akun_id']))}"
-    )
+    tampilkan_detail("Top-up Berhasil", [
+        ("Referensi", referensi_id),
+        ("Nominal", format_rupiah(nominal)),
+        (f"Saldo {dompet['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, dompet["akun_id"]))),
+    ], warna="green")
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +385,7 @@ def topup(user_id):
 
 def transfer_antar_akun(user_id):
     """Memindahkan dana antar dua akun keuangan milik user yang sama."""
-    tampilkan_header("TRANSFER ANTAR AKUN SENDIRI")
+    tampilkan_judul("Transfer Antar Akun Sendiri")
 
     akun_aktif = ambil_akun_aktif(user_id)
     if len(akun_aktif) < 2:
@@ -410,7 +409,7 @@ def transfer_antar_akun(user_id):
         _info("Transfer dibatalkan.")
         return
 
-    print(f"\n(Saldo {sumber['nama_akun']}: {format_rupiah(saldo_sumber)})")
+    _info(f"Saldo {sumber['nama_akun']}: {format_rupiah(saldo_sumber)}")
     while True:
         nominal = input_nominal("Masukkan nominal transfer (Enter untuk batal): Rp")
         if nominal is None:
@@ -421,13 +420,14 @@ def transfer_antar_akun(user_id):
             continue
         break
 
-    catatan = input("Catatan (Opsional): ").strip()
+    catatan = ambil_input("Catatan (Opsional): ").strip()
 
-    print("\n--- Konfirmasi Transfer ---")
-    print(f"Dari akun      : {sumber['nama_akun']}")
-    print(f"Ke akun        : {tujuan['nama_akun']}")
-    print(f"Nominal        : {format_rupiah(nominal)}")
-    print(f"Catatan        : {catatan or '-'}")
+    tampilkan_detail("Konfirmasi Transfer", [
+        ("Dari akun", sumber["nama_akun"]),
+        ("Ke akun", tujuan["nama_akun"]),
+        ("Nominal", format_rupiah(nominal)),
+        ("Catatan", catatan or "-"),
+    ], warna="yellow")
     if not konfirmasi("Lanjutkan transfer?"):
         _info("Transfer dibatalkan.")
         return
@@ -446,11 +446,12 @@ def transfer_antar_akun(user_id):
         return
 
     # Kedua akun milik sendiri, jadi menampilkan kedua saldo aman.
-    _sukses(
-        f"Transfer {format_rupiah(nominal)} berhasil! (Ref: {referensi_id})\n"
-        f"Saldo {sumber['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, sumber['akun_id']))}\n"
-        f"Saldo {tujuan['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, tujuan['akun_id']))}"
-    )
+    tampilkan_detail("Transfer Berhasil", [
+        ("Referensi", referensi_id),
+        ("Nominal", format_rupiah(nominal)),
+        (f"Saldo {sumber['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, sumber["akun_id"]))),
+        (f"Saldo {tujuan['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, tujuan["akun_id"]))),
+    ], warna="green")
 
 
 # ---------------------------------------------------------------------------
@@ -459,7 +460,7 @@ def transfer_antar_akun(user_id):
 
 def transfer_ke_user(user_id):
     """Transfer ke user lain lewat username. Dana masuk ke Dompet Utama penerima."""
-    tampilkan_header("TRANSFER KE USER LAIN")
+    tampilkan_judul("Transfer ke User Lain")
 
     pengirim = cari_user("user_id", user_id)
     if not pengirim:
@@ -472,7 +473,7 @@ def transfer_ke_user(user_id):
         return
 
     # --- Cari penerima ---
-    username = input("Masukkan username penerima (Enter untuk batal): ").strip().lower().lstrip("@")
+    username = ambil_input("Masukkan username penerima (Enter untuk batal): ").strip().lower().lstrip("@")
     if username == "":
         _info("Transfer dibatalkan.")
         return
@@ -508,7 +509,7 @@ def transfer_ke_user(user_id):
         _error(f"Saldo tidak mencukupi. Minimal transfer {format_rupiah(MIN_TRANSFER_USER)}.")
         return
 
-    print(f"\n(Saldo {sumber['nama_akun']}: {format_rupiah(saldo_sumber)})")
+    _info(f"Saldo {sumber['nama_akun']}: {format_rupiah(saldo_sumber)}")
     while True:
         nominal = input_nominal(
             f"Masukkan nominal transfer (min {format_rupiah(MIN_TRANSFER_USER)}, Enter untuk batal): Rp",
@@ -522,15 +523,16 @@ def transfer_ke_user(user_id):
             continue
         break
 
-    catatan = input("Catatan (Opsional): ").strip()
+    catatan = ambil_input("Catatan (Opsional): ").strip()
 
     # --- Konfirmasi ---
-    print("\n--- Konfirmasi Transfer ---")
-    print(f"Penerima       : {nama_penerima} (@{username})")
-    print(f"Dari akun      : {sumber['nama_akun']}")
-    print(f"Nominal        : {format_rupiah(nominal)}")
-    print(f"Catatan        : {catatan or '-'}")
-    print(f"Saldo setelah  : {format_rupiah(saldo_sumber - nominal)}")
+    tampilkan_detail("Konfirmasi Transfer", [
+        ("Penerima", f"{nama_penerima} (@{username})"),
+        ("Dari akun", sumber["nama_akun"]),
+        ("Nominal", format_rupiah(nominal)),
+        ("Catatan", catatan or "-"),
+        ("Saldo setelah", format_rupiah(saldo_sumber - nominal)),
+    ], warna="yellow")
     if not konfirmasi("Lanjutkan transfer?"):
         _info("Transfer dibatalkan.")
         return
@@ -549,10 +551,10 @@ def transfer_ke_user(user_id):
     if referensi_id is None:
         return
 
-    # Sengaja TIDAK menampilkan saldo Dompetku penerima: itu data pribadi user lain.
-    # Pengirim cukup tahu bahwa dana sudah masuk; penerima melihat saldonya sendiri.
-    _sukses(
-        f"Transfer {format_rupiah(nominal)} ke @{username} berhasil! (Ref: {referensi_id})\n"
-        f"Dana telah masuk ke Dompetku @{username}.\n"
-        f"Saldo {sumber['nama_akun']}: {format_rupiah(hitung_saldo_akun(user_id, sumber['akun_id']))}"
-    )
+
+    tampilkan_detail("Transfer Berhasil", [
+        ("Referensi", referensi_id),
+        ("Penerima", f"@{username}"),
+        ("Nominal", format_rupiah(nominal)),
+        (f"Saldo {sumber['nama_akun']}", format_rupiah(hitung_saldo_akun(user_id, sumber["akun_id"]))),
+    ], warna="green")

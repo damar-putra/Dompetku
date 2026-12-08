@@ -1,4 +1,6 @@
 import getpass
+import os
+import sys
 
 from rich import box
 from rich.cells import cell_len
@@ -29,10 +31,24 @@ GAYA_PESAN = {
     "info": ("i", "cyan"),
 }
 
+# Pengganti ASCII untuk simbol di atas, dipakai kalau terminal tidak mendukung UTF-8.
+# Tanpa ini, simbol seperti ✔ bisa membuat program berhenti dengan UnicodeEncodeError.
+IKON_ASCII = {"✔": "+", "✖": "x"}
+
 
 # ---------------------------------------------------------------------------
 # Dasar: lebar, cetak, bersihkan layar
 # ---------------------------------------------------------------------------
+
+def utf8_didukung():
+    """True kalau terminal bisa menampilkan simbol Unicode (✔ › → dan garis kotak)."""
+    return (console.encoding or "").lower().replace("-", "").startswith("utf")
+
+
+def panah():
+    """Panah untuk teks perubahan nilai, misal 'Rp1.000 → Rp500'."""
+    return "→" if utf8_didukung() else "->"
+
 
 def lebar():
     """Lebar konten saat ini (mengikuti ukuran terminal pada saat dipanggil)."""
@@ -40,11 +56,7 @@ def lebar():
 
 
 def cetak(renderable):
-    """Cetak apa pun (panel, tabel, teks) dengan lebar dibatasi lebar().
-
-    Tabel yang tidak mungkin muat tanpa memotong isinya otomatis ditampilkan
-    sebagai kartu bertumpuk (lihat TabelData.sebagai_kartu).
-    """
+    """Cetak apa pun (panel, tabel, teks) dengan lebar dibatasi lebar()."""
     if isinstance(renderable, TabelData) and renderable.lebar_minimum() > lebar():
         renderable = renderable.sebagai_kartu()
     console.print(Constrain(renderable, lebar()))
@@ -95,7 +107,7 @@ def tampilkan_banner(tagline=""):
     """Banner layar awal. Logo diganti teks biasa kalau terminal terlalu sempit."""
     teks = Text(justify="center")
     lebar_logo = max(len(baris) for baris in LOGO.splitlines())
-    if lebar() >= lebar_logo + 8:
+    if utf8_didukung() and lebar() >= lebar_logo + 8:
         teks.append(LOGO, style="bold cyan")
     else:
         teks.append("DOMPETKU", style="bold cyan")
@@ -111,7 +123,7 @@ def tampilkan_breadcrumb(*bagian):
     teks = Text()
     for i, nama in enumerate(bagian):
         if i:
-            teks.append("  ›  ", style="dim")
+            teks.append("  ›  " if utf8_didukung() else "  >  ", style="dim")
         teks.append(nama, style="bold cyan" if i == len(bagian) - 1 else "dim")
     console.print()
     cetak(teks)
@@ -137,11 +149,7 @@ def tampilkan_ringkasan(sapaan, nama, total, jumlah_akun):
 
 
 def tampilkan_menu(judul, daftar_menu, petunjuk=None):
-    """Panel menu.
-
-    daftar_menu: list berisi (nomor, nama) atau (nomor, nama, deskripsi).
-    petunjuk   : teks kecil di tepi bawah panel (opsional).
-    """
+    """Panel menu."""
     # Di terminal sempit, kolom deskripsi hanya akan terpotong jadi "Ke…", jadi disembunyikan.
     pakai_deskripsi = lebar() >= 56
 
@@ -172,6 +180,8 @@ def tampilkan_menu(judul, daftar_menu, petunjuk=None):
 def tampilkan_pesan(pesan, jenis="info"):
     """Satu baris pesan berwarna dengan ikon. jenis: success | error | warning | info."""
     ikon, warna = GAYA_PESAN.get(jenis, GAYA_PESAN["info"])
+    if not utf8_didukung():
+        ikon = IKON_ASCII.get(ikon, ikon)
 
     baris = Table.grid(padding=(0, 1), expand=True)
     baris.add_column(no_wrap=True)
@@ -188,11 +198,7 @@ def tampilkan_judul(teks):
 
 
 def tampilkan_detail(judul, baris, warna="bright_blue"):
-    """Panel berisi pasangan label-nilai (konfirmasi, struk, detail).
-
-    baris: list (label, nilai). Nilai boleh str atau Text berwarna.
-    warna: warna garis tepi, misal 'green' untuk berhasil, 'yellow' untuk konfirmasi.
-    """
+    """Panel berisi pasangan label-nilai (konfirmasi, struk, detail)."""
     grid = Table.grid(padding=(0, 2), expand=True)
     grid.add_column(style="dim", no_wrap=True)
     grid.add_column(ratio=1)
@@ -260,11 +266,7 @@ class TabelData(Table):
 
 
 def buat_tabel(judul, kolom, rata_kanan=()):
-    """Membuat tabel Rich. Isi dengan tambah_baris(), tampilkan dengan cetak(tabel).
-
-    rata_kanan: nama kolom angka (nominal, saldo). Isinya dirata-kanankan dan
-                TIDAK PERNAH dipotong.
-    """
+    """Membuat tabel Rich."""
     tabel = TabelData(
         title=judul,
         title_style="bold cyan",
@@ -302,16 +304,149 @@ def ambil_input(pesan):
     return console.input(Text(pesan, style="bold cyan"))
 
 
+def _baca_tombol():
+    """Baca satu tombol dari keyboard tanpa menampilkannya.
+
+    Mengembalikan: karakter biasa, atau salah satu dari
+    "ENTER", "BACKSPACE", "TAB", "BATAL" (Ctrl+C), "EOF" (Ctrl+D / Ctrl+Z),
+    atau None untuk tombol yang diabaikan (panah, F1, dst).
+    """
+    if os.name == "nt":
+        import msvcrt
+        ch = msvcrt.getwch()
+        if ch in ("\x00", "\xe0"):   
+            msvcrt.getwch()
+            return None
+        if ch in ("\r", "\n"):
+            return "ENTER"
+        if ch in ("\x08", "\x7f"):
+            return "BACKSPACE"
+        if ch == "\t":
+            return "TAB"
+        if ch == "\x03":
+            return "BATAL"
+        if ch == "\x1a":
+            return "EOF"
+        return ch if ch.isprintable() else None
+
+    import select
+    fd = sys.stdin.fileno()
+    byte = os.read(fd, 1)
+    if not byte:
+        return "EOF"
+    b = byte[0]
+    if b in (10, 13):
+        return "ENTER"
+    if b in (8, 127):
+        return "BACKSPACE"
+    if b == 9:
+        return "TAB"
+    if b == 3:
+        return "BATAL"
+    if b == 4:
+        return "EOF"
+    if b == 27:
+        # Urutan escape (panah, Home, dst): buang sisanya.
+        while select.select([fd], [], [], 0.02)[0]:
+            os.read(fd, 32)
+        return None
+    if b < 32:
+        return None
+    # Karakter UTF-8 multi-byte: baca byte lanjutannya.
+    if b >= 0xF0:
+        panjang = 4
+    elif b >= 0xE0:
+        panjang = 3
+    elif b >= 0xC0:
+        panjang = 2
+    else:
+        panjang = 1
+    data = byte
+    while len(data) < panjang:
+        sisa = os.read(fd, 1)
+        if not sisa:
+            break
+        data += sisa
+    ch = data.decode("utf-8", errors="ignore")
+    return ch if ch and ch.isprintable() else None
+
+
+def _gambar_password(pesan, isi, tampil, terakhir):
+    """Gambar ulang satu baris input password. Mengembalikan panjang baris yang tergambar."""
+    petunjuk = "  [Tab: sembunyikan]" if tampil else "  [Tab: lihat]"
+    sisa = console.width - cell_len(pesan) - 1
+    if sisa < len(petunjuk) + 8:
+        petunjuk = ""   # terminal sempit: buang petunjuk supaya baris tidak membungkus
+    ruang = max(1, sisa - len(petunjuk))
+
+    tampilan = isi if tampil else "*" * len(isi)
+    while cell_len(tampilan) > ruang:
+        tampilan = tampilan[1:]   # tampilkan ujung kanan saja agar tetap satu baris
+
+    sys.stdout.write("\r" + " " * max(0, terakhir) + "\r")
+    sys.stdout.flush()
+    teks = Text(pesan, style="bold cyan")
+    teks.append(tampilan, style="white")
+    teks.append(petunjuk, style="dim")
+    console.print(teks, end="", soft_wrap=True, overflow="ignore", no_wrap=True)
+    return cell_len(pesan) + cell_len(tampilan) + len(petunjuk)
+
+
 def ambil_password(pesan):
-    """Input password tersembunyi dengan label bergaya."""
-    console.print(Text(pesan, style="bold cyan"), end="")
-    return getpass.getpass("")
+    """Input password: tiap huruf tampil sebagai *. Tekan Tab untuk melihat / menyembunyikan isinya.
+
+    Kalau input bukan terminal asli (misal di-pipe), dipakai getpass biasa.
+    """
+    interaktif = sys.stdin.isatty() and sys.stdout.isatty()
+    if not interaktif:
+        console.print(Text(pesan, style="bold cyan"), end="")
+        return getpass.getpass("")
+
+    if os.name != "nt":
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        lama = termios.tcgetattr(fd)
+        tty.setcbreak(fd)   # baca per tombol, tanpa echo
+    else:
+        lama = None
+
+    isi = ""
+    tampil = False
+    panjang_baris = 0
+    try:
+        panjang_baris = _gambar_password(pesan, isi, tampil, panjang_baris)
+        while True:
+            tombol = _baca_tombol()
+            if tombol == "ENTER":
+                break
+            if tombol == "BATAL":
+                raise KeyboardInterrupt
+            if tombol == "EOF":
+                raise EOFError
+            if tombol is None:
+                continue
+            if tombol == "TAB":
+                tampil = not tampil
+            elif tombol == "BACKSPACE":
+                isi = isi[:-1]
+            else:
+                isi += tombol
+            panjang_baris = _gambar_password(pesan, isi, tampil, panjang_baris)
+    finally:
+        if lama is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, lama) # type: ignore
+        # Setelah selesai: sembunyikan petunjuk dan isi, lalu pindah baris.
+        sys.stdout.write("\r" + " " * panjang_baris + "\r")
+        sys.stdout.flush()
+        console.print(Text(pesan, style="bold cyan"), Text("*" * len(isi) if isi else "", style="dim"), sep="")
+    return isi
 
 
 def tanya(pesan="Pilihan menu"):
     """Prompt pilihan menu. Mengembalikan teks yang sudah di-strip."""
     return console.input(
-        Text.assemble(("\n" + pesan, "bold cyan"), (" › ", "dim"))
+        Text.assemble(("\n" + pesan, "bold cyan"), (" › " if utf8_didukung() else " > ", "dim"))
     ).strip()
 
 
