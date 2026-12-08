@@ -148,8 +148,14 @@ def tampilkan_ringkasan(sapaan, nama, total, jumlah_akun):
     ))
 
 
+# Terminal setinggi ini (baris) atau lebih akan menampilkan judul kelompok di menu utama.
+TINGGI_MIN_KELOMPOK = 32
+
+
 def tampilkan_menu(judul, daftar_menu, petunjuk=None):
-    """Panel menu."""
+    """Panel menu.
+
+    Butir dengan nomor None adalah judul kelompok: (None, "UANG")."""
     # Di terminal sempit, kolom deskripsi hanya akan terpotong jadi "Ke…", jadi disembunyikan.
     pakai_deskripsi = lebar() >= 56
 
@@ -159,8 +165,23 @@ def tampilkan_menu(judul, daftar_menu, petunjuk=None):
     if pakai_deskripsi:
         tabel.add_column(style="dim", ratio=1)
 
+    # Judul kelompok (nomor None) hanya ditampilkan kalau terminal cukup tinggi,
+    # supaya menu panjang tidak terpotong di terminal yang pendek.
+    pakai_kelompok = console.size.height >= TINGGI_MIN_KELOMPOK
+    sudah_ada_isi = False
+
     for butir in daftar_menu:
         nomor, nama = butir[0], butir[1]
+        if nomor is None:
+            if pakai_kelompok:
+                if sudah_ada_isi:
+                    tabel.add_row(Text(""), Text(""), *([Text("")] if pakai_deskripsi else []))
+                judul_kelompok = [Text(""), Text(nama.upper(), style="bold yellow")]
+                if pakai_deskripsi:
+                    judul_kelompok.append(Text(""))
+                tabel.add_row(*judul_kelompok)
+            continue
+        sudah_ada_isi = True
         deskripsi = butir[2] if len(butir) > 2 else ""
         sel = [Text(f"[{nomor}]"), Text(nama)]
         if pakai_deskripsi:
@@ -190,10 +211,16 @@ def tampilkan_pesan(pesan, jenis="info"):
     cetak(baris)
 
 
-def tampilkan_judul(teks):
-    """Judul bagian: garis dengan teks di tengah."""
+def tampilkan_judul(teks, batal=False):
+    """Judul bagian: garis dengan teks di tengah.
+
+    batal=True menambahkan petunjuk kecil bahwa mengosongkan isian lalu Enter = batal.
+    Dipakai pada layar berisi isian (form), supaya user tahu cara keluar di tengah jalan.
+    """
     console.print()
     cetak(Rule(Text(teks, style="bold cyan"), style="bright_blue"))
+    if batal:
+        cetak(Text("Kosongkan isian lalu tekan Enter untuk membatalkan.", style="dim", justify="center"))
     console.print()
 
 
@@ -441,6 +468,29 @@ def ambil_password(pesan):
         sys.stdout.flush()
         console.print(Text(pesan, style="bold cyan"), Text("*" * len(isi) if isi else "", style="dim"), sep="")
     return isi
+
+
+def pilih_opsi(judul, opsi, pesan="Pilih nomor"):
+    """Menu pilihan bernomor sebagai pengganti mengetik teks. Mengembalikan nilai pilihan, atau None kalau batal."""
+    rinci = []
+    for butir in opsi:
+        if isinstance(butir, str):
+            rinci.append((butir, butir, ""))
+        elif len(butir) == 2:
+            rinci.append((butir[0], butir[1], ""))
+        else:
+            rinci.append(tuple(butir[:3]))
+
+    tampilkan_menu(judul, [(str(i), label, desk) for i, (_, label, desk) in enumerate(rinci, 1)],
+                   petunjuk="Enter untuk batal")
+    while True:
+        jawaban = ambil_input(f"{pesan} (1-{len(rinci)}, Enter untuk batal): ").strip()
+        if jawaban == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return None
+        if jawaban.isdecimal() and 1 <= int(jawaban) <= len(rinci):
+            return rinci[int(jawaban) - 1][0]
+        tampilkan_pesan(f"Pilihan tidak ada. Ketik angka 1 sampai {len(rinci)}.", "error")
 
 
 def tanya(pesan="Pilihan menu"):

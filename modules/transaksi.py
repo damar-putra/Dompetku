@@ -10,6 +10,7 @@ from utils.formatter import (
     buat_tabel,
     cetak,
     format_rupiah,
+    konfirmasi,
     tambah_baris,
     tampilkan_detail,
     tampilkan_judul,
@@ -232,7 +233,7 @@ def _baca_nominal(prompt):
 # --- Pemasukan & pengeluaran --------------------------------------------------
 
 def tambah_pemasukan(user_id):
-    tampilkan_judul("Tambah Pemasukan")
+    tampilkan_judul("Catat Pemasukan", batal=True)
     akun_id = pilih_akun(user_id, "tujuan")
     if not akun_id:
         return
@@ -264,21 +265,31 @@ def tambah_pemasukan(user_id):
 
 
 def tambah_pengeluaran(user_id):
-    tampilkan_judul("Tambah Pengeluaran")
+    tampilkan_judul("Catat Pengeluaran", batal=True)
     akun_id = pilih_akun(user_id, "sumber")
     if not akun_id:
         return
 
     saldo_saat_ini = hitung_saldo_akun(user_id, akun_id)
+    if saldo_saat_ini <= 0:
+        tampilkan_pesan(
+            "Saldo akun ini Rp0, belum bisa dipakai untuk pengeluaran. "
+            "Isi dulu lewat Top-up Saldo atau Catat Pemasukan, atau pilih akun lain.",
+            "error"
+        )
+        return
     tampilkan_pesan(f"Saldo saat ini di akun tersebut: {format_rupiah(saldo_saat_ini)}", "info")
 
-    nominal = _baca_nominal("\nNominal pengeluaran (Enter untuk batal): Rp")
-    if nominal is None:
-        tampilkan_pesan("Pengeluaran dibatalkan.", "info")
-        return
-    if nominal > saldo_saat_ini:
-        tampilkan_pesan(f"Saldo tidak mencukupi! (Kurang {format_rupiah(nominal - saldo_saat_ini)})", "error")
-        return
+    # Nominal kelebihan diminta ulang di tempat, bukan membatalkan seluruh proses.
+    while True:
+        nominal = _baca_nominal("\nNominal pengeluaran (Enter untuk batal): Rp")
+        if nominal is None:
+            tampilkan_pesan("Pengeluaran dibatalkan.", "info")
+            return
+        if nominal > saldo_saat_ini:
+            tampilkan_pesan(f"Saldo tidak mencukupi! (Kurang {format_rupiah(nominal - saldo_saat_ini)}). Isi nominal lebih kecil.", "error")
+            continue
+        break
 
     kategori = ambil_input("Kategori (misal: Makanan, Transportasi): ").strip()
     keterangan = ambil_input("Keterangan (opsional): ").strip()
@@ -343,8 +354,11 @@ def lihat_saldo(user_id):
     cetak(tabel)
 
 
-def lihat_transaksi(user_id, batas=BATAS_RIWAYAT):
-    """Riwayat transaksi, terbaru di atas. `batas` = jumlah maksimum baris; None = tampilkan semuanya."""
+def lihat_transaksi(user_id, batas=BATAS_RIWAYAT, tawarkan_semua=True):
+    """Riwayat transaksi, terbaru di atas. `batas` = jumlah maksimum baris; None = tampilkan semuanya.
+
+    Kalau ada yang tidak tertampil dan tawarkan_semua=True, user ditanya apakah mau melihat semuanya.
+    """
     trx_user = [
         t for t in _muat_daftar(FILE_TRANSAKSI)
         if _transaksi_lengkap(t) and t["user_id"] == user_id
@@ -372,9 +386,12 @@ def lihat_transaksi(user_id, batas=BATAS_RIWAYAT):
     # Terbaru di atas. Format tanggal ISO bisa diurutkan sebagai teks biasa.
     urut = sorted(trx_user, key=lambda x: str(x.get("tanggal", "")), reverse=True)
     if batas is not None and len(urut) > batas:
-        tabel.caption = f"Menampilkan {batas} dari {len(urut)} transaksi terbaru. Pilih Riwayat Lengkap untuk semuanya."
+        tabel.caption = f"Menampilkan {batas} dari {len(urut)} transaksi terbaru."
         tabel.caption_style = "dim"
+        terpotong = len(urut)
         urut = urut[:batas]
+    else:
+        terpotong = 0
 
     for t in urut:
         masuk = t["jenis"] in JENIS_MASUK
@@ -390,3 +407,6 @@ def lihat_transaksi(user_id, batas=BATAS_RIWAYAT):
             t.get("keterangan") or "-"
         )
     cetak(tabel)
+
+    if terpotong and tawarkan_semua and konfirmasi(f"Tampilkan semua {terpotong} transaksi?"):
+        lihat_transaksi(user_id, batas=None, tawarkan_semua=False)

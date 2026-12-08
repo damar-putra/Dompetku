@@ -1,14 +1,4 @@
-"""Tagihan dan transaksi rutin milik tiap user.
-
-Struktur data/tagihan.json:
-    {"tagihan": [...], "transaksi_rutin": [...]}
-Setiap item punya "user_id" pemiliknya. ID bersifat unik di seluruh file
-(ID terbesar + 1), dan setiap pencarian SELALU memeriksa id DAN user_id.
-Item lama tanpa "user_id" tidak tampil untuk siapa pun, tetapi tetap tersimpan.
-
-Status "Terlambat" dan "Segera" tidak disimpan: dihitung dari tanggal jatuh tempo
-setiap kali ditampilkan, jadi selalu sesuai tanggal hari ini.
-"""
+"""Tagihan dan transaksi rutin milik tiap user."""
 from datetime import date, datetime
 
 from config.settings import FILE_TAGIHAN, FORMAT_TANGGAL, HARI_PENGINGAT_TAGIHAN
@@ -29,15 +19,13 @@ from utils.formatter import (
     format_rupiah,
     konfirmasi,
     panah,
+    pilih_opsi,
     tambah_baris,
     tampilkan_detail,
     tampilkan_judul,
     tampilkan_pesan,
 )
 from utils.storage import baca_json, simpan_json
-
-JENIS_RUTIN = ("Pemasukan", "Pengeluaran")
-PERIODE_RUTIN = ("Harian", "Mingguan", "Bulanan")
 
 STATUS_BELUM = "Belum Dibayar"
 STATUS_LUNAS = "Lunas"
@@ -123,18 +111,6 @@ def input_tanggal(prompt):
             tampilkan_pesan("Format tanggal salah! Contoh: 25-12-2026 (kosongkan untuk batal)", "error")
 
 
-def input_pilihan(prompt, pilihan):
-    """Minta salah satu dari `pilihan` (tidak peka huruf besar/kecil). None = dibatalkan."""
-    while True:
-        teks = ambil_input(prompt).strip().capitalize()
-        if teks == "":
-            tampilkan_pesan("Dibatalkan.", "info")
-            return None
-        if teks in pilihan:
-            return teks
-        tampilkan_pesan(f"Pilihan harus salah satu dari: {', '.join(pilihan)}.", "error")
-
-
 def input_id(prompt):
     """Minta ID berupa angka. None kalau kosong (batal) atau bukan angka."""
     teks = ambil_input(prompt).strip()
@@ -172,6 +148,14 @@ def status_tampil(item):
     return STATUS_BELUM, "white"
 
 
+def _jatuh_tempo(item):
+    """True kalau tagihan belum lunas dan sudah jatuh tempo (hari ini atau sudah lewat)."""
+    if item.get("status") == STATUS_LUNAS:
+        return False
+    sisa = _sisa_hari(item)
+    return sisa is not None and sisa <= 0
+
+
 def hitung_tagihan_mendesak(user_id):
     """(jumlah terlambat, jumlah segera jatuh tempo) untuk tagihan yang belum lunas. Dipakai pengingat dashboard."""
     terlambat = segera = 0
@@ -199,11 +183,11 @@ def _urutan(item):
 # ---------------------------------------------------------------------------
 
 def tambah_tagihan(user_id):
-    tampilkan_judul("Tambah Tagihan")
+    tampilkan_judul("Tambah Tagihan", batal=True)
 
     nama = ambil_input("Nama tagihan: ").strip()
     if not nama:
-        tampilkan_pesan("Nama tagihan tidak boleh kosong!", "error")
+        tampilkan_pesan("Dibatalkan.", "info")
         return
 
     jumlah = input_angka_positif("Jumlah tagihan: Rp")
@@ -230,16 +214,21 @@ def tambah_tagihan(user_id):
     tampilkan_pesan("Tagihan berhasil ditambahkan!", "success")
 
 
-def tampilkan_tagihan(user_id):
-    """Tampilkan tagihan milik user. Mengembalikan daftar tagihan yang ditampilkan."""
+def tampilkan_tagihan(user_id, hanya_jatuh_tempo=False):
+    """Tampilkan tagihan milik user. Mengembalikan daftar tagihan yang ditampilkan.
+
+    hanya_jatuh_tempo=True hanya menampilkan yang belum lunas dan sudah jatuh tempo.
+    """
     daftar = sorted(tagihan_milik(muat_data(), user_id), key=_urutan)
+    if hanya_jatuh_tempo:
+        daftar = [t for t in daftar if _jatuh_tempo(t)]
 
     if not daftar:
-        tampilkan_pesan("Belum ada tagihan.", "info")
+        tampilkan_pesan("Tidak ada tagihan yang jatuh tempo." if hanya_jatuh_tempo else "Belum ada tagihan.", "info")
         return daftar
 
     tabel = buat_tabel(
-        "DAFTAR TAGIHAN",
+        "TAGIHAN JATUH TEMPO" if hanya_jatuh_tempo else "DAFTAR TAGIHAN",
         ["ID", "Nama", "Jumlah", "Jatuh Tempo", "Status"],
         rata_kanan=("Jumlah",)
     )
@@ -263,19 +252,18 @@ def tampilkan_tagihan(user_id):
     return daftar
 
 
-def bayar_tagihan(user_id):
-    """Bayar tagihan dari saldo salah satu akun.
-
-    Saldo akun berkurang (dicatat sebagai pengeluaran kategori "Tagihan") dan
-    tagihan ditandai Lunas. Semuanya terjadi dalam satu kunci data; kalau satu
-    langkah gagal, user diberi tahu persis apa yang sudah / belum berubah.
-    """
-    if not tampilkan_tagihan(user_id):
+def bayar_tagihan(user_id, hanya_jatuh_tempo=False):
+    """Bayar tagihan dari saldo salah satu akun."""
+    daftar = tampilkan_tagihan(user_id, hanya_jatuh_tempo)
+    if not daftar:
         return
 
-    id_tagihan = input_id("\nID tagihan yang dibayar (Enter untuk batal): ")
-    if id_tagihan is None:
-        return
+    if hanya_jatuh_tempo and len(daftar) == 1:
+        id_tagihan = daftar[0]["id"]
+    else:
+        id_tagihan = input_id("\nID tagihan yang dibayar (Enter untuk batal): ")
+        if id_tagihan is None:
+            return
 
     tagihan = _cari(muat_data()["tagihan"], user_id, id_tagihan)
     if tagihan is None:
@@ -357,6 +345,24 @@ def bayar_tagihan(user_id):
     )
 
 
+def tawarkan_bayar_jatuh_tempo(user_id):
+    """Kalau ada tagihan jatuh tempo: tampilkan, lalu tanya apakah mau dibayar sekarang. """
+    jatuh_tempo = [t for t in tagihan_milik(muat_data(), user_id) if _jatuh_tempo(t)]
+    if not jatuh_tempo:
+        return False
+
+    tampilkan_judul("Tagihan Jatuh Tempo")
+    tampilkan_tagihan(user_id, hanya_jatuh_tempo=True)
+    total = sum(t["jumlah"] for t in jatuh_tempo)
+    tampilkan_pesan(f"{len(jatuh_tempo)} tagihan sudah jatuh tempo, total {format_rupiah(total)}.", "warning")
+
+    if konfirmasi("Bayar sekarang?"):
+        bayar_tagihan(user_id, hanya_jatuh_tempo=True)
+    else:
+        tampilkan_pesan("Baik. Kamu bisa membayarnya kapan saja lewat menu Bayar Tagihan.", "info")
+    return True
+
+
 def hapus_tagihan(user_id):
     if not tampilkan_tagihan(user_id):
         return
@@ -394,14 +400,19 @@ def hapus_tagihan(user_id):
 # ---------------------------------------------------------------------------
 
 def tambah_transaksi_rutin(user_id):
-    tampilkan_judul("Tambah Transaksi Rutin")
+    tampilkan_judul("Tambah Transaksi Rutin", batal=True)
 
     nama = ambil_input("Nama transaksi: ").strip()
     if not nama:
-        tampilkan_pesan("Nama transaksi tidak boleh kosong!", "error")
+        tampilkan_pesan("Dibatalkan.", "info")
         return
 
-    jenis = input_pilihan("Jenis (Pemasukan/Pengeluaran): ", JENIS_RUTIN)
+    jenis = pilih_opsi(
+        "JENIS TRANSAKSI",
+        [("Pemasukan", "Pemasukan", "Uang masuk, misalnya gaji atau uang saku"),
+         ("Pengeluaran", "Pengeluaran", "Uang keluar, misalnya kos atau langganan")],
+        pesan="Pilih jenis"
+    )
     if jenis is None:
         return
 
@@ -409,7 +420,13 @@ def tambah_transaksi_rutin(user_id):
     if jumlah is None:
         return
 
-    periode = input_pilihan("Periode (Harian/Mingguan/Bulanan): ", PERIODE_RUTIN)
+    periode = pilih_opsi(
+        "PERIODE",
+        [("Harian", "Harian", "Setiap hari"),
+         ("Mingguan", "Mingguan", "Setiap 7 hari"),
+         ("Bulanan", "Bulanan", "Sekali setiap bulan")],
+        pesan="Pilih periode"
+    )
     if periode is None:
         return
 

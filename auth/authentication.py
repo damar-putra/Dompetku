@@ -33,21 +33,19 @@ def verifikasi_password(password_input, salt, hash_tersimpan):
 
 
 def cari_username():
-    username = ambil_input("Username (huruf kecil, angka, underscore): ").strip().lower().replace(" ", "")
-    if not username:
-        tampilkan_pesan("Username tidak boleh kosong!", "error")
-        return None
-    if not re.match(r'^[a-z0-9_]+$', username):
-        tampilkan_pesan("Username hanya boleh mengandung huruf, angka, dan underscore.", "error")
-        return None
-
-    data_akun_user = baca_json(FILE_AKUN_USER)
-    for user in data_akun_user:
-        if user["username"] == username:
-            tampilkan_pesan("Username sudah digunakan!", "error")
+    """Minta username sampai valid dan belum dipakai. Mengembalikan None kalau user membatalkan (Enter kosong)."""
+    while True:
+        username = ambil_input("Username (huruf kecil, angka, underscore): ").strip().lower().replace(" ", "")
+        if not username:
+            tampilkan_pesan("Dibatalkan.", "info")
             return None
-
-    return username
+        if not re.match(r'^[a-z0-9_]+$', username):
+            tampilkan_pesan("Username hanya boleh mengandung huruf, angka, dan underscore.", "error")
+            continue
+        if any(user["username"] == username for user in baca_json(FILE_AKUN_USER)):
+            tampilkan_pesan("Username sudah digunakan, coba yang lain.", "error")
+            continue
+        return username
 
 
 def user_id():
@@ -94,26 +92,34 @@ def akun_dompetku(id_user):
 
 
 def registrasi_user():
-    tampilkan_judul("Registrasi User Baru")
+    """Daftar akun baru. Setiap isian divalidasi di tempat (salah = diminta ulang, bukan mengulang semuanya).
+
+    Mengembalikan data user yang baru dibuat, atau None kalau dibatalkan / gagal.
+    Pemanggil bisa langsung memasukkan user ke dashboard.
+    """
+    tampilkan_judul("Daftar Akun Baru", batal=True)
     nama = ambil_input("Nama lengkap: ").strip()
     if not nama:
-        tampilkan_pesan("Nama tidak boleh kosong.", "error")
-        return False
+        tampilkan_pesan("Dibatalkan.", "info")
+        return None
 
     username_valid = cari_username()
-
     if username_valid is None:
-        return False
+        return None
 
     tampilkan_pesan("Tips: tekan Tab saat mengetik password untuk melihat isinya.", "info")
-    password = ambil_password("Password (minimal 6 karakter): ")
-    konfirmasi_password = ambil_password("Konfirmasi password: ")
-    if password != konfirmasi_password:
-        tampilkan_pesan("Password dan konfirmasi password tidak cocok.", "error")
-        return False
-    if len(password) < 6:
-        tampilkan_pesan("Password harus memiliki minimal 6 karakter.", "error")
-        return False
+    while True:
+        password = ambil_password("Password (minimal 6 karakter): ")
+        if password == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return None
+        if len(password) < 6:
+            tampilkan_pesan("Password harus memiliki minimal 6 karakter.", "error")
+            continue
+        if ambil_password("Ulangi password: ") != password:
+            tampilkan_pesan("Kedua password tidak sama, silakan isi lagi.", "error")
+            continue
+        break
 
     salt, hash_password_tersimpan = hash_password(password)
     saat_ini = datetime.datetime.now().isoformat()
@@ -122,22 +128,12 @@ def registrasi_user():
     # sama-sama lolos dengan username yang sama.
     with kunci_data():
         if any(u["username"] == username_valid for u in baca_json(FILE_AKUN_USER)):
-            tampilkan_pesan("Username sudah digunakan!", "error")
-            return False
+            tampilkan_pesan("Username baru saja dipakai orang lain. Silakan daftar lagi dengan username berbeda.", "error")
+            return None
         id_user_baru = user_baru(nama, username_valid, salt, hash_password_tersimpan, saat_ini)
         akun_dompetku(id_user_baru)
 
-    tampilkan_detail(
-        "Registrasi Berhasil",
-        [
-            ("Nama", nama),
-            ("Username", username_valid),
-            ("User ID", id_user_baru),
-        ],
-        warna="green"
-    )
-    tampilkan_pesan("Silakan pilih menu Masuk untuk login.", "info")
-    return True
+    return _cari_user_by_id(id_user_baru)
 
 
 def _sisa_blokir(user):
@@ -168,15 +164,12 @@ def _perbarui_user(username, perubahan):
 
 
 def login_user():
-    """Login dengan batas percobaan.
-
-    Salah password MAKS_PERCOBAAN_LOGIN kali berturut-turut -> akun dibekukan
-    DURASI_BLOKIR_LOGIN detik. Hitungan tersimpan di data user, jadi keluar-masuk
-    aplikasi tidak mereset kesempatan. Berhasil login -> hitungan di-reset.
-    Mengembalikan data user kalau berhasil, None kalau tidak.
-    """
-    tampilkan_judul("Login")
+    """Login dengan batas percobaan."""
+    tampilkan_judul("Masuk", batal=True)
     username = ambil_input("Username: ").strip().lower()
+    if username == "":
+        tampilkan_pesan("Dibatalkan.", "info")
+        return None
 
     user = next((u for u in baca_json(FILE_AKUN_USER) if u["username"] == username), None)
 
@@ -221,6 +214,28 @@ def _cari_user_by_id(id_user):
     return next((u for u in baca_json(FILE_AKUN_USER) if u["user_id"] == id_user), None)
 
 
+def minta_password_pengguna(id_user, keperluan="melanjutkan"):
+    """Minta password user yang sedang login sebelum aksi sensitif (misalnya transfer)."""
+    user = _cari_user_by_id(id_user)
+    if user is None:
+        tampilkan_pesan("Data user tidak ditemukan.", "error")
+        return False
+
+    tampilkan_pesan(f"Masukkan password untuk {keperluan}.", "info")
+    for percobaan in range(1, MAKS_PERCOBAAN_LOGIN + 1):
+        password = ambil_password("Password: ")
+        if password == "":
+            tampilkan_pesan("Dibatalkan.", "info")
+            return False
+        if verifikasi_password(password, user["salt"], user["password"]):
+            return True
+        sisa = MAKS_PERCOBAAN_LOGIN - percobaan
+        if sisa:
+            tampilkan_pesan(f"Password salah. Sisa kesempatan: {sisa}.", "warning")
+    tampilkan_pesan("Password salah terlalu sering. Proses dibatalkan.", "error")
+    return False
+
+
 def lihat_profil(id_user):
     """Tampilkan data profil user yang sedang login."""
     user = _cari_user_by_id(id_user)
@@ -248,7 +263,7 @@ def lihat_profil(id_user):
 
 def ubah_password(id_user):
     """Ganti password: verifikasi password lama (3 kesempatan), lalu password baru + konfirmasi."""
-    tampilkan_judul("Ubah Password")
+    tampilkan_judul("Ubah Password", batal=True)
     user = _cari_user_by_id(id_user)
     if user is None:
         tampilkan_pesan("Data user tidak ditemukan.", "error")
