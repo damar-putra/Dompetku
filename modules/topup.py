@@ -6,13 +6,16 @@ from utils.formatter import (
     buat_tabel,
     cetak,
     konfirmasi,
+    panah,
+    pilih_opsi,
     tambah_baris,
     tampilkan_detail,
     tampilkan_judul,
-    tampilkan_menu,
     tampilkan_pesan,
 )
-from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN
+from auth.authentication import minta_password_pengguna
+from config.settings import FILE_AKUN_USER, FILE_AKUN_KEUANGAN, PASSWORD_UNTUK_TRANSFER
+from modules.akun_keuangan import tambah_akun_keuangan
 from modules.transaksi import (
     JENIS_TOPUP_MASUK,
     JENIS_TOPUP_KELUAR,
@@ -45,6 +48,13 @@ JENIS_DOMPETKU = "DOMPETKU"
 # ---------------------------------------------------------------------------
 # Tampilan
 # ---------------------------------------------------------------------------
+
+def _password_transfer_ok(user_id):
+    """True kalau transfer boleh dilanjutkan: password benar, atau pengaturan wajib-password dimatikan."""
+    if not PASSWORD_UNTUK_TRANSFER:
+        return True
+    return minta_password_pengguna(user_id, "mengonfirmasi transfer")
+
 
 def _error(pesan):
     tampilkan_pesan(pesan, "error")
@@ -252,7 +262,7 @@ def topup(user_id):
       berkurang (TOPUP_KELUAR) dan saldo Dompetku bertambah (TOPUP_MASUK).
     - Dari luar aplikasi (simulasi): hanya TOPUP_MASUK karena tidak ada akun sumber yang dilacak.
     """
-    tampilkan_judul("Top-up Dompetku")
+    tampilkan_judul("Top-up Dompetku", batal=True)
 
     dompet = cari_dompet_utama(user_id)
     if not dompet:
@@ -267,20 +277,19 @@ def topup(user_id):
 
     akun_sendiri = [a for a in ambil_akun_aktif(user_id) if a["jenis_akun"] != JENIS_DOMPETKU]
 
-    pilihan_sumber = []
     if akun_sendiri:
-        pilihan_sumber.append(("1", "Dari akun saya", "Saldo akun sumber berkurang"))
-    pilihan_sumber.append(("2", "Dari luar aplikasi", "Simulasi, tidak ada akun yang dikurangi"))
-    tampilkan_menu("SUMBER DANA", pilihan_sumber)
-
-    while True:
-        pilihan = ambil_input("\nPilih sumber dana (Enter untuk batal): ").strip()
-        if pilihan == "":
-            _info("Top-up dibatalkan.")
+        pilihan = pilih_opsi(
+            "SUMBER DANA",
+            [("1", "Dari akun saya", "Saldo akun sumber berkurang"),
+             ("2", "Dari luar aplikasi", "Simulasi, tidak ada akun yang dikurangi")],
+            pesan="Pilih sumber dana"
+        )
+        if pilihan is None:
             return
-        if pilihan == "2" or (pilihan == "1" and akun_sendiri):
-            break
-        _error("Pilihan tidak valid.")
+    else:
+        # Belum punya akun lain: tidak ada yang perlu dipilih.
+        pilihan = "2"
+        _info("Sumber dana: dari luar aplikasi (simulasi), karena kamu belum punya akun lain.")
 
     # --- Top-up dari akun sendiri ---
     if pilihan == "1":
@@ -312,8 +321,8 @@ def topup(user_id):
             ("Dari akun", sumber["nama_akun"]),
             ("Ke akun", dompet["nama_akun"]),
             ("Nominal", format_rupiah(nominal)),
-            ("Saldo sumber", f"{format_rupiah(saldo_sumber)} → {format_rupiah(saldo_sumber - nominal)}"),
-            ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} → {format_rupiah(saldo_awal + nominal)}"),
+            ("Saldo sumber", f"{format_rupiah(saldo_sumber)} {panah()} {format_rupiah(saldo_sumber - nominal)}"),
+            ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} {panah()} {format_rupiah(saldo_awal + nominal)}"),
         ], warna="yellow")
         if not konfirmasi("Lanjutkan top-up?"):
             _info("Top-up dibatalkan.")
@@ -339,17 +348,9 @@ def topup(user_id):
         return
 
     # --- Top-up dari luar aplikasi (simulasi) ---
-    tampilkan_menu("METODE TOP-UP", [(kode, nama) for kode, nama in METODE_TOPUP.items()])
-
-    while True:
-        pilihan_metode = ambil_input("\nPilih metode (Enter untuk batal): ").strip()
-        if pilihan_metode == "":
-            _info("Top-up dibatalkan.")
-            return
-        if pilihan_metode in METODE_TOPUP:
-            metode = METODE_TOPUP[pilihan_metode]
-            break
-        _error("Metode tidak valid.")
+    metode = pilih_opsi("METODE TOP-UP", list(METODE_TOPUP.values()), pesan="Pilih metode")
+    if metode is None:
+        return
 
     nominal = input_nominal(
         f"\nMasukkan nominal top-up (min {format_rupiah(MIN_TOPUP)}, Enter untuk batal): Rp",
@@ -362,7 +363,7 @@ def topup(user_id):
     tampilkan_detail("Konfirmasi Top-up", [
         ("Metode", f"{metode} (simulasi)"),
         ("Nominal", format_rupiah(nominal)),
-        ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} → {format_rupiah(saldo_awal + nominal)}"),
+        ("Saldo Dompetku", f"{format_rupiah(saldo_awal)} {panah()} {format_rupiah(saldo_awal + nominal)}"),
     ], warna="yellow")
     if not konfirmasi("Lanjutkan top-up?"):
         _info("Top-up dibatalkan.")
@@ -385,13 +386,21 @@ def topup(user_id):
 
 def transfer_antar_akun(user_id):
     """Memindahkan dana antar dua akun keuangan milik user yang sama."""
-    tampilkan_judul("Transfer Antar Akun Sendiri")
+    tampilkan_judul("Transfer Antar Akun Sendiri", batal=True)
 
     akun_aktif = ambil_akun_aktif(user_id)
     if len(akun_aktif) < 2:
-        _error("Anda membutuhkan minimal 2 akun keuangan aktif untuk transfer antar akun.\n"
-               "Silakan tambah akun keuangan terlebih dahulu.")
-        return
+        _info("Transfer antar akun membutuhkan minimal 2 akun aktif, sedangkan kamu baru punya "
+              f"{len(akun_aktif)}.")
+        if not konfirmasi("Buat akun baru sekarang?"):
+            _info("Transfer dibatalkan.")
+            return
+        tambah_akun_keuangan(user_id)
+        akun_aktif = ambil_akun_aktif(user_id)
+        if len(akun_aktif) < 2:
+            _info("Akun belum cukup untuk transfer. Silakan coba lagi setelah menambah akun.")
+            return
+        tampilkan_judul("Transfer Antar Akun Sendiri", batal=True)
 
     sumber = pilih_dari_daftar(akun_aktif, "Pilih Akun Sumber")
     if sumber is None:
@@ -431,6 +440,9 @@ def transfer_antar_akun(user_id):
     if not konfirmasi("Lanjutkan transfer?"):
         _info("Transfer dibatalkan.")
         return
+    if not _password_transfer_ok(user_id):
+        _info("Transfer dibatalkan, tidak ada dana yang berpindah.")
+        return
 
     ket_keluar = f"Transfer ke {tujuan['nama_akun']}"
     ket_masuk = f"Transfer dari {sumber['nama_akun']}"
@@ -460,7 +472,7 @@ def transfer_antar_akun(user_id):
 
 def transfer_ke_user(user_id):
     """Transfer ke user lain lewat username. Dana masuk ke Dompet Utama penerima."""
-    tampilkan_judul("Transfer ke User Lain")
+    tampilkan_judul("Kirim ke User Lain", batal=True)
 
     pengirim = cari_user("user_id", user_id)
     if not pengirim:
@@ -535,6 +547,9 @@ def transfer_ke_user(user_id):
     ], warna="yellow")
     if not konfirmasi("Lanjutkan transfer?"):
         _info("Transfer dibatalkan.")
+        return
+    if not _password_transfer_ok(user_id):
+        _info("Transfer dibatalkan, tidak ada dana yang berpindah.")
         return
 
     ket_keluar = f"Transfer ke {nama_penerima} (@{username})"

@@ -8,10 +8,10 @@ from utils.formatter import (
     cetak,
     format_rupiah,
     konfirmasi,
+    pilih_opsi,
     tambah_baris,
     tampilkan_detail,
     tampilkan_judul,
-    tampilkan_menu,
     tampilkan_pesan,
 )
 from modules.transaksi import hitung_saldo_akun, kunci_data
@@ -58,32 +58,20 @@ def ringkasan_saldo(user_id):
 
 def tambah_akun_keuangan(user_id):
     """Fungsi untuk menambahkan akun keuangan baru."""
-    tampilkan_judul("Tambah Akun Keuangan")
+    tampilkan_judul("Tambah Akun", batal=True)
     nama_akun = ambil_input("Nama akun: ").strip()
     if not nama_akun:
-        tampilkan_pesan("Nama akun tidak boleh kosong.", "error")
+        tampilkan_pesan("Dibatalkan.", "info")
         return
 
-    tampilkan_menu(
-        "JENIS AKUN",
-        [("1", "Tunai"), ("2", "Bank"), ("3", "E-Wallet"), ("4", "Lainnya")]
-    )
-    tipe_input = ambil_input("Pilih jenis akun (1-4): ").strip()
-
-    if tipe_input == "1":
-        jenis_akun = "Tunai"
-    elif tipe_input == "2":
-        jenis_akun = "Bank"
-    elif tipe_input == "3":
-        jenis_akun = "E-Wallet"
-    elif tipe_input == "4":
+    jenis_akun = pilih_opsi("JENIS AKUN", ["Tunai", "Bank", "E-Wallet", "Lainnya"], pesan="Pilih jenis akun")
+    if jenis_akun is None:
+        return
+    if jenis_akun == "Lainnya":
         jenis_akun = ambil_input("Tulis jenis akun: ").strip()
         if not jenis_akun:
-            tampilkan_pesan("Jenis akun tidak boleh kosong.", "error")
+            tampilkan_pesan("Dibatalkan.", "info")
             return
-    else:
-        tampilkan_pesan("Pilihan tidak valid.", "error")
-        return
 
     while True:
         teks = ambil_input("Saldo awal (Enter = Rp0): Rp").strip().lower()
@@ -153,7 +141,7 @@ def pilih_akun_dari_daftar(user_id, judul_aksi):
 
 
 def edit_akun_keuangan(user_id):
-    tampilkan_judul("Ubah Nama Akun")
+    tampilkan_judul("Ubah Nama Akun", batal=True)
     akun = pilih_akun_dari_daftar(user_id, "diubah namanya")
     if akun is None:
         return
@@ -179,7 +167,7 @@ def edit_akun_keuangan(user_id):
 
 
 def nonaktifkan_akun(user_id):
-    tampilkan_judul("Nonaktifkan Akun")
+    tampilkan_judul("Nonaktifkan Akun", batal=True)
     akun = pilih_akun_dari_daftar(user_id, "dinonaktifkan")
     if akun is None:
         return
